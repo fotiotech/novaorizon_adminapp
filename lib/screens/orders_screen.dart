@@ -155,7 +155,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => _OrderDetails(order: order),
+      builder: (sheetContext) => _OrderDetails(
+        order: order,
+        session: widget.session,
+        onDone: (message) {
+          Navigator.of(sheetContext).pop();
+          _load();
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        },
+      ),
     );
   }
 }
@@ -241,10 +250,171 @@ class _OrderCard extends StatelessWidget {
   }
 }
 
-class _OrderDetails extends StatelessWidget {
-  const _OrderDetails({required this.order});
+class _OrderDetails extends StatefulWidget {
+  const _OrderDetails({
+    required this.order,
+    required this.session,
+    required this.onDone,
+  });
 
   final Map<String, dynamic> order;
+  final AdminSession session;
+  final void Function(String message) onDone;
+
+  @override
+  State<_OrderDetails> createState() => _OrderDetailsState();
+}
+
+class _OrderDetailsState extends State<_OrderDetails> {
+  bool _busy = false;
+  String? _error;
+
+  Map<String, dynamic> get order => widget.order;
+
+  Future<void> _run(
+    Future<dynamic> Function() action,
+    String successMessage,
+  ) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      widget.onDone(successMessage);
+    } on ApiException catch (exception) {
+      if (mounted) {
+        setState(() {
+          _error = exception.message;
+          _busy = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'The action failed. Check your connection and try again.';
+          _busy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _updateStatus() async {
+    final orderNumber = order['orderNumber']?.toString() ?? '';
+    final current = order['orderStatus']?.toString() ?? 'pending';
+    final next = _orderTransitions[current] ?? const <String>[];
+    if (next.isEmpty) return;
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Update order status'),
+        children: [
+          for (final status in next)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(status),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    StatusPill(label: status),
+                    const SizedBox(width: 10),
+                    Text(_orderStatusLabel(status)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await _run(
+      () => widget.session.api.patch(
+        '/api/orders/$orderNumber/status',
+        body: {'orderStatus': selected},
+      ),
+      'Order marked ${_orderStatusLabel(selected).toLowerCase()}.',
+    );
+  }
+
+  Future<void> _markPaymentReceived() async {
+    final orderNumber = order['orderNumber']?.toString() ?? '';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Mark payment received?'),
+        content: const Text(
+          'Use this for cash/offline payments. The server will release stock '
+          'for fulfilment and notify the customer.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Mark paid'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () => widget.session.api.patch(
+        '/api/orders/$orderNumber/status',
+        body: {'paymentStatus': 'paid'},
+      ),
+      'Payment marked as received.',
+    );
+  }
+
+  Future<void> _resolveReturn(String action) async {
+    final orderNumber = order['orderNumber']?.toString() ?? '';
+    final descriptions = {
+      'approve':
+          'Approve this return? Refund is arranged after the store '
+          'receives and verifies the returned items.',
+      'reject': 'Reject this return request? The order goes back to delivered.',
+      'verify_return':
+          'Confirm the returned items were received? The refund becomes due.',
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          action == 'approve'
+              ? 'Approve return'
+              : action == 'reject'
+              ? 'Reject return'
+              : 'Verify returned items',
+        ),
+        content: Text(descriptions[action] ?? ''),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Confirm'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () => widget.session.api.post(
+        '/api/orders/$orderNumber/return/resolve',
+        body: {'action': action},
+      ),
+      action == 'approve'
+          ? 'Return approved.'
+          : action == 'reject'
+          ? 'Return rejected.'
+          : 'Returned items verified.',
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -255,6 +425,21 @@ class _OrderDetails extends StatelessWidget {
         ? order['sellerFulfillments'] as List
         : const [];
     final address = asJsonMap(order['shippingAddress']);
+    final orderStatus = order['orderStatus']?.toString() ?? 'pending';
+    final paymentStatus = order['paymentStatus']?.toString() ?? 'unpaid';
+    final returnStatus = order['returnStatus']?.toString() ?? '';
+    final nextStatuses = _orderTransitions[orderStatus] ?? const <String>[];
+    final canMarkPaid =
+        !['paid', 'refunded'].contains(paymentStatus) &&
+        !['cancelled', 'returned'].contains(orderStatus);
+    final showReturnActions = orderStatus == 'return_requested';
+    final showVerifyReturn = returnStatus == 'approved_for_return';
+    final hasActions =
+        nextStatuses.isNotEmpty ||
+        canMarkPaid ||
+        showReturnActions ||
+        showVerifyReturn;
+
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
@@ -276,14 +461,88 @@ class _OrderDetails extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
-                StatusPill(
-                  label: order['orderStatus']?.toString() ?? 'pending',
-                ),
-                StatusPill(
-                  label: order['paymentStatus']?.toString() ?? 'unpaid',
-                ),
+                StatusPill(label: orderStatus),
+                StatusPill(label: paymentStatus),
+                if (returnStatus.isNotEmpty) StatusPill(label: returnStatus),
               ],
             ),
+            if (hasActions) ...[
+              const SizedBox(height: 18),
+              Text(
+                'Actions',
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 8),
+              if (_busy)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Row(
+                    children: [
+                      const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Updating…',
+                        style: TextStyle(
+                          color: Colors.blueGrey.shade600,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (showVerifyReturn)
+                      FilledButton.icon(
+                        onPressed: () => _resolveReturn('verify_return'),
+                        icon: const Icon(Icons.inventory_outlined, size: 18),
+                        label: const Text('Verify returned items'),
+                      ),
+                    if (showReturnActions && !showVerifyReturn) ...[
+                      FilledButton.icon(
+                        onPressed: () => _resolveReturn('approve'),
+                        icon: const Icon(Icons.check_circle_outline, size: 18),
+                        label: const Text('Approve return'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _resolveReturn('reject'),
+                        icon: const Icon(Icons.cancel_outlined, size: 18),
+                        label: const Text('Reject return'),
+                      ),
+                    ],
+                    if (nextStatuses.isNotEmpty)
+                      OutlinedButton.icon(
+                        onPressed: _updateStatus,
+                        icon: const Icon(Icons.sync_rounded, size: 18),
+                        label: const Text('Update status'),
+                      ),
+                    if (canMarkPaid)
+                      OutlinedButton.icon(
+                        onPressed: _markPaymentReceived,
+                        icon: const Icon(Icons.payments_outlined, size: 18),
+                        label: const Text('Mark payment received'),
+                      ),
+                  ],
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+            ],
             const SizedBox(height: 20),
             _DetailLine(label: 'Placed', value: formatDate(order['createdAt'])),
             _DetailLine(
@@ -359,6 +618,29 @@ class _OrderDetails extends StatelessWidget {
       ),
     );
   }
+}
+
+const Map<String, List<String>> _orderTransitions = {
+  'pending': ['confirmed', 'cancelled'],
+  'confirmed': ['processing', 'cancelled'],
+  'processing': ['shipped', 'cancelled'],
+  'shipped': ['delivered'],
+  'delivered': ['return_requested'],
+  'return_requested': ['returned', 'delivered'],
+  'returned': [],
+  'cancelled': [],
+};
+
+String _orderStatusLabel(String status) {
+  if (status.isEmpty) return 'Unknown';
+  final words = status.replaceAll('_', ' ').split(' ');
+  return words
+      .map(
+        (word) => word.isEmpty
+            ? word
+            : '${word[0].toUpperCase()}${word.substring(1)}',
+      )
+      .join(' ');
 }
 
 class _StoreFulfillmentCard extends StatelessWidget {

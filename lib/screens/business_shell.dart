@@ -6,8 +6,15 @@ import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
 import 'dashboard_screen.dart';
+import 'customers_screen.dart';
+import 'inventory_screen.dart';
+import 'notifications_screen.dart';
 import 'orders_screen.dart';
 import 'products_screen.dart';
+import 'promotions_screen.dart';
+import 'reviews_screen.dart';
+import 'shipping_screen.dart';
+import 'users_screen.dart';
 import 'seller_requests_screen.dart';
 import 'seller_stores_screen.dart';
 import 'store_content_screen.dart';
@@ -202,6 +209,34 @@ class _BusinessShellState extends State<BusinessShell> {
               key: ValueKey('store-content-${widget.session.sellerStoreId}'),
               session: widget.session,
             ),
+            InventoryScreen(
+              key: ValueKey('inventory-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            CustomersScreen(
+              key: ValueKey('customers-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            PromotionsScreen(
+              key: ValueKey('promotions-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            ReviewsScreen(
+              key: ValueKey('reviews-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            NotificationsScreen(
+              key: ValueKey('notifications-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            UsersScreen(
+              key: ValueKey('users-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            ShippingScreen(
+              key: ValueKey('shipping-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
         ? <Widget>[
@@ -276,7 +311,7 @@ class _BusinessShellState extends State<BusinessShell> {
             NavigationDestination(
               icon: Icon(Icons.sell_outlined),
               selectedIcon: Icon(Icons.sell_rounded),
-              label: 'Review',
+              label: 'Requests',
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
@@ -287,6 +322,41 @@ class _BusinessShellState extends State<BusinessShell> {
               icon: Icon(Icons.view_carousel_outlined),
               selectedIcon: Icon(Icons.view_carousel_rounded),
               label: 'Store content',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.warehouse_outlined),
+              selectedIcon: Icon(Icons.warehouse_rounded),
+              label: 'Inventory',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.people_outline_rounded),
+              selectedIcon: Icon(Icons.people_rounded),
+              label: 'Customers',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.percent_outlined),
+              selectedIcon: Icon(Icons.percent_rounded),
+              label: 'Promotions',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.rate_review_outlined),
+              selectedIcon: Icon(Icons.rate_review_rounded),
+              label: 'Reviews',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.notifications_none_rounded),
+              selectedIcon: Icon(Icons.notifications_rounded),
+              label: 'Notifications',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.manage_accounts_outlined),
+              selectedIcon: Icon(Icons.manage_accounts_rounded),
+              label: 'Users',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.local_shipping_outlined),
+              selectedIcon: Icon(Icons.local_shipping_rounded),
+              label: 'Shipping',
             ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
@@ -364,11 +434,20 @@ class _BusinessShellState extends State<BusinessShell> {
     final titles = destinations
         .map((destination) => destination.label)
         .toList();
+    final menuSections = isAdmin
+        ? const <(String, List<int>)>[
+            ('Sellers', [3, 4]),
+            ('Storefront', [6]),
+            ('Operations', [7, 8, 13]),
+            ('Marketing', [9, 10, 11]),
+            ('Admin', [5, 12]),
+          ]
+        : <(String, List<int>)>[('More', menuTabIndices)];
 
     return Scaffold(
       key: _scaffoldKey,
       extendBody: true,
-      drawer: _menuDrawer(destinations, menuTabIndices),
+      drawer: _menuDrawer(destinations, menuSections),
       appBar: AppBar(
         titleSpacing: 20,
         title: Column(
@@ -492,7 +571,7 @@ class _BusinessShellState extends State<BusinessShell> {
 
   Widget _menuDrawer(
     List<NavigationDestination> destinations,
-    List<int> menuTabIndices,
+    List<(String, List<int>)> sections,
   ) {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final user = widget.session.user;
@@ -556,26 +635,28 @@ class _BusinessShellState extends State<BusinessShell> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: Text(
-                      'MORE',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.1,
+                  for (final section in sections) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+                      child: Text(
+                        section.$1.toUpperCase(),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                        ),
                       ),
                     ),
-                  ),
-                  for (final index in menuTabIndices)
-                    _MenuDestinationTile(
-                      destination: destinations[index],
-                      selected: _selectedIndex == index,
-                      onTap: () {
-                        _scaffoldKey.currentState?.closeDrawer();
-                        _selectTab(index);
-                      },
-                    ),
+                    for (final index in section.$2)
+                      _MenuDestinationTile(
+                        destination: destinations[index],
+                        selected: _selectedIndex == index,
+                        onTap: () {
+                          _scaffoldKey.currentState?.closeDrawer();
+                          _selectTab(index);
+                        },
+                      ),
+                  ],
                 ],
               ),
             ),

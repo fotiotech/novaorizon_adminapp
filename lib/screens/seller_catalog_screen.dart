@@ -99,19 +99,31 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
     super.dispose();
   }
 
+  /// Loads supplementary reference data (brands, categories, carriers, units)
+  /// without failing the whole catalog when one lookup is unavailable — e.g.
+  /// during a rollout where an older API still restricts one of them.
+  Future<dynamic> _optional(Future<dynamic> future) async {
+    try {
+      return await future;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
+      final listings = await widget.session.api.get('/api/sellers/me/listings');
       final values = await Future.wait([
-        widget.session.api.get('/api/sellers/me/listings'),
-        widget.session.api.get('/api/catalog/brands'),
-        widget.session.api.get('/api/catalog/categories/tree'),
-        widget.session.api.get('/api/sellers/me/brand-requests'),
-        widget.session.api.get('/api/sellers/me/carriers'),
-        widget.session.api.get('/api/units'),
+        Future<dynamic>.value(listings),
+        _optional(widget.session.api.get('/api/catalog/brands')),
+        _optional(widget.session.api.get('/api/catalog/categories/tree')),
+        _optional(widget.session.api.get('/api/sellers/me/brand-requests')),
+        _optional(widget.session.api.get('/api/sellers/me/carriers')),
+        _optional(widget.session.api.get('/api/units')),
       ]);
       if (!mounted) return;
       final brands = values[1] is List
