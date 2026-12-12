@@ -1,0 +1,1013 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../services/admin_session.dart';
+import '../services/api_client.dart';
+import '../widgets/admin_widgets.dart';
+
+class SellerStoresScreen extends StatefulWidget {
+  const SellerStoresScreen({super.key, required this.session});
+
+  final AdminSession session;
+
+  @override
+  State<SellerStoresScreen> createState() => _SellerStoresScreenState();
+}
+
+class _SellerStoresScreenState extends State<SellerStoresScreen> {
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _stores = [];
+  String _status = 'all';
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final data = await widget.session.api.get('/api/sellers/admin/stores');
+      if (!mounted) return;
+      setState(
+        () => _stores = data is List ? data.map(asJsonMap).toList() : [],
+      );
+    } on ApiException catch (exception) {
+      if (mounted) setState(() => _error = exception.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not load seller stores.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    final stores = _stores.where((store) {
+      final owner = asJsonMap(store['ownerUserId']);
+      final matchesStatus = switch (_status) {
+        'active' => store['status'] == 'approved',
+        'suspended' => store['status'] == 'suspended',
+        _ => true,
+      };
+      final searchable = [
+        store['businessName'],
+        store['legalName'],
+        store['email'],
+        store['phone'],
+        owner['name'],
+        owner['email'],
+      ].join(' ').toLowerCase();
+      return matchesStatus && (query.isEmpty || searchable.contains(query));
+    }).toList();
+
+    if (_loading && _stores.isEmpty && _error == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null && _stores.isEmpty) {
+      return LoadError(message: _error!, onRetry: _load);
+    }
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+        children: [
+          Text(
+            'SELLER MANAGEMENT',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.8,
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Seller stores',
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Suspend stores to hide their offers and stop new orders. Existing seller orders remain available to resolve.',
+            style: TextStyle(color: Colors.blueGrey.shade600, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'Search stores or owners',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final value in ['all', 'active', 'suspended'])
+                ChoiceChip(
+                  label: Text(
+                    value == 'all'
+                        ? 'All'
+                        : value == 'active'
+                        ? 'Active'
+                        : 'Suspended',
+                  ),
+                  selected: _status == value,
+                  onSelected: (_) => setState(() => _status = value),
+                ),
+            ],
+          ),
+          if (_loading) const LinearProgressIndicator(),
+          if (stores.isEmpty)
+            const Card(
+              child: EmptyState(
+                icon: Icons.storefront_outlined,
+                title: 'No stores found',
+                message: 'Try a different search or status filter.',
+              ),
+            ),
+          for (final store in stores) ...[
+            _SellerStoreCard(
+              store: store,
+              onTap: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => _SellerStoreDetailsPage(
+                      session: widget.session,
+                      sellerId: store['_id']?.toString() ?? '',
+                    ),
+                  ),
+                );
+                if (mounted) await _load();
+              },
+            ),
+            const SizedBox(height: 9),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SellerStoreCard extends StatelessWidget {
+  const _SellerStoreCard({required this.store, required this.onTap});
+
+  final Map<String, dynamic> store;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final owner = asJsonMap(store['ownerUserId']);
+    final listings = asJsonMap(store['listingStats']);
+    final orders = asJsonMap(store['orderStats']);
+    return Card(
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          child: Icon(
+            Icons.storefront_rounded,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+        ),
+        title: Text(
+          store['businessName']?.toString() ?? 'Store',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Text(
+            '${owner['name'] ?? store['legalName'] ?? 'Owner'} · ${store['email'] ?? ''}\n${asInt(listings['activeListingCount'])} active listings · ${asInt(orders['orderCount'])} orders · ${asInt(orders['openOrderCount'])} open',
+            maxLines: 3,
+          ),
+        ),
+        isThreeLine: true,
+        trailing: StatusPill(
+          label: store['status'] == 'approved'
+              ? 'active'
+              : store['status']?.toString() ?? 'unknown',
+        ),
+      ),
+    );
+  }
+}
+
+class _SellerStoreDetailsPage extends StatefulWidget {
+  const _SellerStoreDetailsPage({
+    required this.session,
+    required this.sellerId,
+  });
+
+  final AdminSession session;
+  final String sellerId;
+
+  @override
+  State<_SellerStoreDetailsPage> createState() =>
+      _SellerStoreDetailsPageState();
+}
+
+class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
+  final _ownerEmailController = TextEditingController();
+  Map<String, dynamic>? _data;
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _ownerEmailController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await widget.session.api.get(
+        '/api/sellers/admin/stores/${Uri.encodeComponent(widget.sellerId)}',
+      );
+      if (mounted) setState(() => _data = asJsonMap(result));
+    } on ApiException catch (exception) {
+      if (mounted) setState(() => _error = exception.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not load store details.');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _changeStatus(String status) async {
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          status == 'suspended' ? 'Suspend store?' : 'Reactivate store?',
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              status == 'suspended'
+                  ? 'Offers will be hidden and no new orders can be placed. Existing orders remain accessible.'
+                  : 'Active listings will be visible to customers again.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: const InputDecoration(
+                labelText: 'Reason (required)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Keep status'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(status == 'suspended' ? 'Suspend' : 'Reactivate'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || note == null) return;
+    if (note.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a reason with at least 3 characters.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.session.api.patch(
+        '/api/sellers/admin/stores/${Uri.encodeComponent(widget.sellerId)}/status',
+        body: {'status': status, 'note': note},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              status == 'suspended' ? 'Store suspended.' : 'Store reactivated.',
+            ),
+          ),
+        );
+      }
+      await _load();
+    } on ApiException catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(exception.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _transferOwner() async {
+    final email = _ownerEmailController.text.trim().toLowerCase();
+    if (email.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Transfer store ownership?'),
+        content: Text(
+          'The store, its listings, orders, and payout history will belong to the seller account $email.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Transfer store'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _saving = true);
+    try {
+      await widget.session.api.patch(
+        '/api/sellers/admin/stores/${Uri.encodeComponent(widget.sellerId)}/owner',
+        body: {'email': email},
+      );
+      _ownerEmailController.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Store ownership transferred.')),
+        );
+      }
+      await _load();
+    } on ApiException catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(exception.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _cancelFulfillment(Map<String, dynamic> order) async {
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Cancel order ${order['orderNumber']} fulfillment?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'This cancels only this store’s items and releases reserved stock.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: const InputDecoration(
+                labelText: 'Reason (required)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Keep order'),
+          ),
+          FilledButton.tonal(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Cancel fulfillment'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || note == null) return;
+    if (note.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter a reason with at least 3 characters.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.session.api.patch(
+        '/api/sellers/admin/stores/${Uri.encodeComponent(widget.sellerId)}/orders/${Uri.encodeComponent(order['orderNumber'].toString())}/cancel',
+        body: {'note': note},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Fulfillment cancelled and reserved stock released.'),
+          ),
+        );
+      }
+      await _load();
+    } on ApiException catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(exception.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _reconcilePayoutBatch(
+    Map<String, dynamic> batch,
+    String status,
+  ) async {
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Confirm payout batch $status?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Check the Monetbil dashboard before recording this result.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 1000,
+              decoration: const InputDecoration(
+                labelText: 'Reconciliation note',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text('Confirm $status'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || note == null || note.trim().length < 3) return;
+    setState(() => _saving = true);
+    try {
+      await widget.session.api.patch(
+        '/api/sellers/admin/payout-batches/${Uri.encodeComponent(batch['_id'].toString())}/reconcile',
+        body: {'status': status, 'note': note.trim()},
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Payout batch confirmed $status.')),
+        );
+      }
+      await _load();
+    } on ApiException catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(exception.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading && _data == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_error != null && _data == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Store details')),
+        body: LoadError(message: _error!, onRetry: _load),
+      );
+    }
+    final seller = asJsonMap(_data?['seller']);
+    final owner = asJsonMap(seller['ownerUserId']);
+    final listings = _data?['listings'] is List
+        ? (_data!['listings'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+    final orders = _data?['orders'] is List
+        ? (_data!['orders'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+    final payoutBatches = _data?['payoutBatches'] is List
+        ? (_data!['payoutBatches'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+    final history = seller['statusHistory'] is List
+        ? (seller['statusHistory'] as List)
+              .map(asJsonMap)
+              .toList()
+              .reversed
+              .toList()
+        : <Map<String, dynamic>>[];
+    final suspended = seller['status'] == 'suspended';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(seller['businessName']?.toString() ?? 'Store details'),
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+          children: [
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            seller['legalName']?.toString() ??
+                                'Legal business name',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        StatusPill(label: suspended ? 'suspended' : 'active'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${owner['name'] ?? 'Owner'} · ${seller['email'] ?? owner['email'] ?? ''}',
+                    ),
+                    Text(
+                      '${seller['phone'] ?? ''} · ${seller['pickupAddress']?['city'] ?? ''}, ${seller['pickupAddress']?['region'] ?? ''}',
+                    ),
+                    Text(
+                      'Regions: ${(seller['deliveryRegions'] is List ? seller['deliveryRegions'] as List : const []).join(', ')}',
+                    ),
+                    if ((seller['statusNote']?.toString() ?? '').isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text('Status note: ${seller['statusNote']}'),
+                      ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _saving
+                            ? null
+                            : () => _changeStatus(
+                                suspended ? 'approved' : 'suspended',
+                              ),
+                        icon: Icon(
+                          suspended
+                              ? Icons.check_circle_outline
+                              : Icons.block_outlined,
+                        ),
+                        label: Text(
+                          _saving
+                              ? 'Saving…'
+                              : suspended
+                              ? 'Reactivate store'
+                              : 'Suspend store',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Transfer store ownership',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Assign this store to an existing seller account. Its listings, orders, and payout history stay with the store.',
+                      style: TextStyle(color: Colors.blueGrey.shade600),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _ownerEmailController,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.done,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Seller account email',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: _saving || _ownerEmailController.text.trim().isEmpty
+                            ? null
+                            : _transferOwner,
+                        icon: const Icon(Icons.swap_horiz_rounded),
+                        label: const Text('Transfer store'),
+                      ),
+                    ),
+                    if (seller['ownerHistory'] is List &&
+                        (seller['ownerHistory'] as List).isNotEmpty) ...[
+                      const Divider(height: 24),
+                      Text(
+                        'Ownership history',
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      for (final event in (seller['ownerHistory'] as List)
+                          .map(asJsonMap)
+                          .toList()
+                          .reversed
+                          .take(5))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            '${asJsonMap(event['fromUserId'])['email'] ?? 'Previous owner'} → ${asJsonMap(event['toUserId'])['email'] ?? 'New owner'} · ${event['at'] == null ? '' : DateTime.tryParse(event['at'].toString())?.toLocal().toString().split('.').first ?? ''}',
+                            style: TextStyle(
+                              color: Colors.blueGrey.shade600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _SectionTitle(title: 'Catalog listings (${listings.length})'),
+            if (listings.isEmpty)
+              const Card(child: ListTile(title: Text('No listings'))),
+            for (final listing in listings) ...[
+              Card(
+                child: ListTile(
+                  title: Text(
+                    asJsonMap(listing['productId'])['name']?.toString() ??
+                        'Catalog product',
+                  ),
+                  subtitle: Text(
+                    'SKU ${listing['sellerSku'] ?? '—'} · ${asInt(listing['quantity'])} stock · ${asInt(listing['reserved'])} reserved',
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        formatMoney(listing['price']),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      StatusPill(
+                        label: listing['isActive'] == true
+                            ? 'active'
+                            : 'paused',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            _SectionTitle(title: 'Recent orders (${orders.length})'),
+            if (orders.isEmpty)
+              const Card(child: ListTile(title: Text('No seller orders'))),
+            for (final order in orders) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Column(
+                    children: [
+                      Builder(
+                        builder: (context) {
+                          final fulfillment = asJsonMap(order['fulfillment']);
+                          final payment = asJsonMap(fulfillment['payment']);
+                          final customer = asJsonMap(order['customer']);
+                          final customerName =
+                              '${customer['firstName'] ?? ''} ${customer['lastName'] ?? ''}'
+                                  .trim();
+                          final isCod =
+                              (payment['method']?.toString() ?? '')
+                                  .toLowerCase()
+                                  .replaceAll(RegExp(r'[^a-z]'), '') ==
+                              'cashondelivery';
+                          final returnStatus = fulfillment['returnStatus']
+                              ?.toString();
+                          return Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            'Order ${order['orderNumber'] ?? ''}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            customerName.isEmpty
+                                                ? 'Customer'
+                                                : customerName,
+                                            style: TextStyle(
+                                              color: Colors.blueGrey.shade600,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    StatusPill(
+                                      label:
+                                          fulfillment['status']?.toString() ??
+                                          'unknown',
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${isCod ? 'COD amount' : 'Store allocation'} · ${formatMoney(payment['amount'] ?? fulfillment['codAmount'])}',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            'Includes ${formatMoney(fulfillment['deliveryFee'])} delivery',
+                                            style: TextStyle(
+                                              color: Colors.blueGrey.shade600,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                          if (!isCod &&
+                                              payment['provider'] == 'monetbil')
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 5,
+                                              ),
+                                              child: Text(
+                                                'Weekly payout · ${asJsonMap(payment['payout'])['status'] ?? 'not configured'}',
+                                                style: TextStyle(
+                                                  color:
+                                                      Colors.blueGrey.shade600,
+                                                  fontSize: 12,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (returnStatus != null &&
+                                        returnStatus != 'not_requested') ...[
+                                      const SizedBox(width: 8),
+                                      StatusPill(
+                                        label: 'Return · $returnStatus',
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      if (order['orderStatus'] != 'cancelled' &&
+                          [
+                            'awaiting_seller_confirmation',
+                            'accepted',
+                            'preparing',
+                            'ready_for_pickup',
+                            'delivery_failed',
+                          ].contains(asJsonMap(order['fulfillment'])['status']))
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: OutlinedButton.icon(
+                              onPressed: _saving
+                                  ? null
+                                  : () => _cancelFulfillment(order),
+                              icon: const Icon(Icons.cancel_outlined),
+                              label: const Text('Cancel fulfillment'),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            _SectionTitle(
+              title: 'Weekly payout batches (${payoutBatches.length})',
+            ),
+            const Card(
+              child: ListTile(
+                leading: Icon(Icons.schedule_outlined),
+                title: Text('Monday at 09:00 · Africa/Douala'),
+                subtitle: Text(
+                  'Allocations include delivery and stay on hold through the 15-business-day return window.',
+                ),
+              ),
+            ),
+            if (payoutBatches.isEmpty)
+              const Card(child: ListTile(title: Text('No payout batches'))),
+            for (final batch in payoutBatches) ...[
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Week of ${batch['periodKey'] ?? '—'}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          StatusPill(
+                            label: batch['status']?.toString() ?? 'queued',
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        formatMoney(batch['amount']),
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${(batch['allocations'] is List ? (batch['allocations'] as List).length : 0)} orders · ${batch['processingNumber'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.blueGrey.shade600,
+                          fontSize: 11,
+                        ),
+                      ),
+                      if ((batch['providerMessage']?.toString() ?? '')
+                          .isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            batch['providerMessage'].toString(),
+                            style: TextStyle(
+                              color: Colors.blueGrey.shade600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      if (['processing', 'unknown'].contains(batch['status']))
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.end,
+                          children: [
+                            OutlinedButton(
+                              onPressed: _saving
+                                  ? null
+                                  : () => _reconcilePayoutBatch(batch, 'paid'),
+                              child: const Text('Confirm paid in Monetbil'),
+                            ),
+                            OutlinedButton(
+                              onPressed: _saving
+                                  ? null
+                                  : () =>
+                                        _reconcilePayoutBatch(batch, 'failed'),
+                              child: const Text('Confirm failed in Monetbil'),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            _SectionTitle(title: 'Status history'),
+            if (history.isEmpty)
+              const Card(
+                child: ListTile(title: Text('No status changes recorded')),
+              ),
+            for (final event in history) ...[
+              Card(
+                child: ListTile(
+                  leading: Icon(
+                    event['status'] == 'suspended'
+                        ? Icons.block
+                        : Icons.check_circle_outline,
+                  ),
+                  title: Text(
+                    event['status'] == 'suspended' ? 'Suspended' : 'Activated',
+                  ),
+                  subtitle: Text(
+                    [
+                      event['note']?.toString() ?? '',
+                      formatDate(event['at']),
+                      'By ${asJsonMap(event['changedBy'])['name']?.toString() ?? asJsonMap(event['changedBy'])['email']?.toString() ?? (event['changedBy'] == null ? 'Automatic setup' : 'Recorded user')}',
+                    ].join('\n'),
+                  ),
+                  isThreeLine: true,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.title});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(2, 6, 2, 7),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w800),
+    ),
+  );
+}
