@@ -17,6 +17,8 @@ class OrdersScreen extends StatefulWidget {
 class _OrdersScreenState extends State<OrdersScreen> {
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _orders = [];
+  String _view = 'orders';
+  String _refundStatus = 'all';
   String? _error;
   bool _loading = true;
   int _total = 0;
@@ -43,7 +45,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
       _error = null;
     });
     try {
-      final query = <String, String>{'page': '1', 'limit': '30'};
+      final query = <String, String>{
+        'page': '1',
+        'limit': _view == 'refunds' ? '100' : '30',
+      };
+      if (_view == 'refunds') query['orderStatus'] = 'return_requested';
       final search = _searchController.text.trim();
       if (search.isNotEmpty) query['search'] = search;
       final response = asJsonMap(
@@ -75,16 +81,27 @@ class _OrdersScreenState extends State<OrdersScreen> {
     if (_error != null && _orders.isEmpty) {
       return LoadError(message: _error!, onRetry: _load);
     }
+    final visible = _view == 'orders'
+        ? _orders
+        : _orders
+              .where(
+                (order) =>
+                    _refundStatus == 'all' ||
+                    _refundStatusOf(order) == _refundStatus,
+              )
+              .toList();
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
           child: TextField(
             controller: _searchController,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _load(),
             decoration: InputDecoration(
-              hintText: 'Search order, customer or email',
+              hintText: _view == 'refunds'
+                  ? 'Search return request or customer'
+                  : 'Search order, customer or email',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: IconButton(
                 onPressed: _load,
@@ -95,11 +112,74 @@ class _OrdersScreenState extends State<OrdersScreen> {
           ),
         ),
         Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Row(
+            children: [
+              ChoiceChip(
+                label: const Text('Orders'),
+                selected: _view == 'orders',
+                onSelected: (_) {
+                  if (_view == 'orders') return;
+                  setState(() => _view = 'orders');
+                  _load();
+                },
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('Return requests'),
+                selected: _view == 'refunds',
+                onSelected: (_) {
+                  if (_view == 'refunds') return;
+                  setState(() {
+                    _view = 'refunds';
+                    _refundStatus = 'all';
+                  });
+                  _load();
+                },
+              ),
+            ],
+          ),
+        ),
+        if (_view == 'refunds')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final value in const [
+                    'all',
+                    'pending',
+                    'approved',
+                    'rejected',
+                  ])
+                    ChoiceChip(
+                      label: Text(
+                        value == 'all'
+                            ? 'All'
+                            : value == 'pending'
+                            ? 'Pending'
+                            : value == 'approved'
+                            ? 'Refund due'
+                            : 'Rejected',
+                      ),
+                      selected: _refundStatus == value,
+                      onSelected: (_) => setState(() => _refundStatus = value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
           child: Row(
             children: [
               Text(
-                '$_total orders',
+                _view == 'refunds'
+                    ? '${visible.length} return requests'
+                    : '$_total orders',
                 style: TextStyle(
                   color: Colors.blueGrey.shade600,
                   fontSize: 12,
@@ -118,26 +198,37 @@ class _OrdersScreenState extends State<OrdersScreen> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: _load,
-            child: _orders.isEmpty
+            child: visible.isEmpty
                 ? ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    children: const [
+                    children: [
                       EmptyState(
-                        icon: Icons.receipt_long_outlined,
-                        title: 'No orders found',
-                        message: 'New orders will show up here.',
+                        icon: _view == 'refunds'
+                            ? Icons.replay_rounded
+                            : Icons.receipt_long_outlined,
+                        title: _view == 'refunds'
+                            ? 'No return requests'
+                            : 'No orders found',
+                        message: _view == 'refunds'
+                            ? 'Customer return requests will appear here.'
+                            : 'New orders will show up here.',
                       ),
                     ],
                   )
                 : ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                    itemCount: _orders.length,
+                    itemCount: visible.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) => _OrderCard(
-                      order: _orders[index],
-                      onTap: () => _showOrder(context, _orders[index]),
-                    ),
+                    itemBuilder: (context, index) => _view == 'refunds'
+                        ? _ReturnCard(
+                            order: visible[index],
+                            onTap: () => _showOrder(context, visible[index]),
+                          )
+                        : _OrderCard(
+                            order: visible[index],
+                            onTap: () => _showOrder(context, visible[index]),
+                          ),
                   ),
           ),
         ),
@@ -217,6 +308,179 @@ class _OrderCard extends StatelessWidget {
                 style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 13),
               ),
               const SizedBox(height: 13),
+              Row(
+                children: [
+                  Text(
+                    formatDate(order['createdAt']),
+                    style: TextStyle(
+                      color: Colors.blueGrey.shade500,
+                      fontSize: 11,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    formatMoney(order['total']),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: Colors.blueGrey.shade400,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _refundStatusOf(Map<String, dynamic> item) {
+  final paymentStatus = item['paymentStatus']?.toString() ?? '';
+  final returnStatus = item['returnStatus']?.toString() ?? '';
+  if (paymentStatus == 'refunded' ||
+      const [
+        'approved_for_return',
+        'items_verified',
+        'refunded',
+      ].contains(returnStatus)) {
+    return 'approved';
+  }
+  final states = _sellerReturnStates(item);
+  if (states.any(
+    (value) => const [
+      'approved_for_return',
+      'seller_refund_due',
+      'refunded',
+    ].contains(value),
+  )) {
+    return 'approved';
+  }
+  if (states.isNotEmpty && states.every((value) => value == 'rejected')) {
+    return 'rejected';
+  }
+  final orderStatus = item['orderStatus']?.toString() ?? '';
+  final reason = item['returnReason']?.toString().toLowerCase() ?? '';
+  if (const ['delivered', 'completed'].contains(orderStatus) &&
+      reason.contains('rejected')) {
+    return 'rejected';
+  }
+  return 'pending';
+}
+
+List<String> _sellerReturnStates(Map<String, dynamic> item) {
+  final groups = item['sellerFulfillments'];
+  if (groups is! List) return const [];
+  return groups
+      .map(asJsonMap)
+      .map((group) => group['returnStatus']?.toString() ?? '')
+      .where((value) => value.isNotEmpty)
+      .toList();
+}
+
+String? _refundProgress(Map<String, dynamic> item) {
+  final status = item['returnStatus']?.toString() ?? '';
+  if (status == 'approved_for_return') {
+    return 'Return approved · waiting for items to be verified';
+  }
+  if (status == 'items_verified') return 'Items verified · refund due';
+  if (status == 'refunded') return 'Refund completed';
+  final states = _sellerReturnStates(item);
+  if (states.contains('seller_refund_due')) {
+    return 'Items verified · refund due';
+  }
+  if (states.contains('approved_for_return')) {
+    return 'Return approved · waiting for store to receive items';
+  }
+  if (states.contains('refunded')) return 'Refund completed';
+  return null;
+}
+
+/// Return-request row used by the refunds view; tapping opens the shared order
+/// sheet where approve / reject / verify-return actions live.
+class _ReturnCard extends StatelessWidget {
+  const _ReturnCard({required this.order, required this.onTap});
+
+  final Map<String, dynamic> order;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final number = order['orderNumber']?.toString() ?? 'Order';
+    final name = '${order['firstName'] ?? ''} ${order['lastName'] ?? ''}'
+        .trim();
+    final customer = name.isEmpty
+        ? (order['email']?.toString() ?? 'Customer')
+        : name;
+    final status = _refundStatusOf(order);
+    final progress = _refundProgress(order);
+    final reason = order['returnReason']?.toString() ?? '';
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '#$number',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                  StatusPill(
+                    label: status == 'approved' ? 'refund due' : status,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Text(
+                customer,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.blueGrey.shade700, fontSize: 13),
+              ),
+              if (reason.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    reason,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.blueGrey.shade600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              if (progress != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(
+                    progress,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 11),
               Row(
                 children: [
                   Text(

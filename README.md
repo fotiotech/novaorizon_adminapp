@@ -34,9 +34,10 @@ Products remain the persistent bottom-bar tabs.
 Current screens:
 
 - **Home** — sales/stock overview with workspace switcher.
-- **Orders** — searchable order list; order detail with actions (advance status,
-  mark cash/offline payment received, approve/reject returns, verify returned
-  items). Seller workspaces use the fulfilment screen instead.
+- **Orders** — searchable order list plus a **Return requests** view with
+  pending / refund-due / rejected filters; order detail with actions (advance
+  status, mark cash/offline payment received, approve/reject returns, verify
+  returned items). Seller workspaces use the fulfilment screen instead.
 - **Products** — searchable, filterable product list with quick status/stock/
   category/delete actions; the product editor is a category-driven wizard
   (attribute sets → groups → fields, variant generation) with typed inputs
@@ -87,7 +88,8 @@ Current screens:
   maps attribute sets → groups → attributes with required/highlight/variant/
   variant-attribute/store-offer flags, then assigns the property to the category.
   Inherited system properties are shown read-only.
-- **Stores / Requests** — seller stores, brand/product review requests, and store
-  approvals.
+- **Stores / Requests** — seller stores (create draft admin-owned stores,
+  review details, transfer ownership, suspend/reactivate), brand/product review
+  requests, and store approvals.
 - **Store content** — seller storefront collections, promotions and blocks.
 - **Account** — profile, workspace/store creation and signing out.

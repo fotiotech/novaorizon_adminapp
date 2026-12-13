@@ -18,6 +18,7 @@ class _SellerStoresScreenState extends State<SellerStoresScreen> {
   List<Map<String, dynamic>> _stores = [];
   String _status = 'all';
   bool _loading = true;
+  bool _creating = false;
   String? _error;
 
   @override
@@ -49,6 +50,95 @@ class _SellerStoresScreenState extends State<SellerStoresScreen> {
       if (mounted) setState(() => _error = 'Could not load seller stores.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _createStore() async {
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Create a store'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'This creates a draft store owned by your admin account. Complete its business and shipping details before activating it.',
+              style: Theme.of(dialogContext).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: 'Store name',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (value) =>
+                  Navigator.of(dialogContext).pop(value.trim()),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('Create draft store'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || name == null) return;
+    if (name.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Store name must be at least 2 characters.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _creating = true);
+    try {
+      final created = asJsonMap(
+        await widget.session.api.post(
+          '/api/sellers/admin/stores',
+          body: {'businessName': name},
+        ),
+      );
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Draft store ${created['businessName'] ?? name} created.',
+          ),
+        ),
+      );
+      final id = created['_id']?.toString() ?? '';
+      if (id.isNotEmpty) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                _SellerStoreDetailsPage(session: widget.session, sellerId: id),
+          ),
+        );
+        if (mounted) await _load();
+      }
+    } on ApiException catch (exception) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(exception.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _creating = false);
     }
   }
 
@@ -96,14 +186,32 @@ class _SellerStoresScreenState extends State<SellerStoresScreen> {
             ),
           ),
           const SizedBox(height: 5),
-          Text(
-            'Seller stores',
-            style: Theme.of(context).textTheme.headlineSmall
-                ?.copyWith(fontWeight: FontWeight.w800),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  'Seller stores',
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _creating ? null : _createStore,
+                icon: _creating
+                    ? const SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.add_business_rounded, size: 18),
+                label: Text(_creating ? 'Creating…' : 'Create store'),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Suspend stores to hide their offers and stop new orders. Existing seller orders remain available to resolve.',
+            'Create draft stores, review applications and suspend stores to hide their offers. Existing seller orders remain available to resolve.',
             style: TextStyle(color: Colors.blueGrey.shade600, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -659,7 +767,8 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.tonalIcon(
-                        onPressed: _saving || _ownerEmailController.text.trim().isEmpty
+                        onPressed:
+                            _saving || _ownerEmailController.text.trim().isEmpty
                             ? null
                             : _transferOwner,
                         icon: const Icon(Icons.swap_horiz_rounded),
@@ -674,11 +783,12 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
                         style: Theme.of(context).textTheme.labelLarge
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      for (final event in (seller['ownerHistory'] as List)
-                          .map(asJsonMap)
-                          .toList()
-                          .reversed
-                          .take(5))
+                      for (final event
+                          in (seller['ownerHistory'] as List)
+                              .map(asJsonMap)
+                              .toList()
+                              .reversed
+                              .take(5))
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Text(
