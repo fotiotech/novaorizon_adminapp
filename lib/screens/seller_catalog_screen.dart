@@ -774,12 +774,6 @@ bool _isVariantGroupField(Map<String, dynamic> field) => const {
   'variants',
 }.contains(field['groupCode']?.toString().toLowerCase() ?? '');
 
-bool _isVariantField(Map<String, dynamic> field) =>
-    field['isVariant'] == true ||
-    field['isVariantAttribute'] == true ||
-    _isVariantGroupField(field) ||
-    (field['groupCode']?.toString().toLowerCase() ?? '') == 'inventory';
-
 String _variantLabel(Map<String, dynamic> variant) {
   final ignored = {
     '_id',
@@ -849,6 +843,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       'seller-catalog-${DateTime.now().microsecondsSinceEpoch}';
   Map<String, dynamic> _lookup = {};
   List<Map<String, dynamic>> _fields = [];
+  final Set<String> _perVariantFieldCodes = {};
   List<Map<String, dynamic>> _attributeSets = [];
   Map<String, dynamic> _productValues = {};
   List<Map<String, dynamic>> _editVariants = [];
@@ -889,29 +884,110 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       .toList();
   List<Map<String, dynamic>> get _masterFields =>
       _fields.where(_isSharedProductField).toList();
+  List<Map<String, dynamic>> get _candidateVariantAttributeFields => _fields
+      .where(
+        (field) =>
+            !_isCoreField(field) &&
+            field['isOffer'] != true &&
+            field['isVariantAttribute'] == true &&
+            field['isVariant'] != true &&
+            !_isCodeField(field) &&
+            (field['groupCode']?.toString().toLowerCase() ?? '') != 'inventory',
+      )
+      .toList();
+
+  bool _isPerVariantSelectedField(Map<String, dynamic> field) {
+    final groupCode = field['groupCode']?.toString().toLowerCase() ?? '';
+    if (field['isVariant'] == true ||
+        _isCodeField(field) ||
+        groupCode == 'inventory') {
+      return true;
+    }
+    return field['isVariantAttribute'] == true &&
+        _perVariantFieldCodes.contains(_codeKey(field));
+  }
+
   List<Map<String, dynamic>> get _newVariantFields => _hasVariants
       ? _fields
             .where(
               (field) =>
                   !_isCoreField(field) &&
                   field['isOffer'] != true &&
-                  (field['isVariant'] == true ||
-                      field['isVariantAttribute'] == true ||
-                      _isCodeField(field) ||
-                      (field['groupCode']?.toString().toLowerCase() ?? '') ==
-                          'inventory'),
+                  _isPerVariantSelectedField(field),
             )
             .toList()
       : <Map<String, dynamic>>[];
+
+  void _toggleSellerVariantField(String code, bool perVariant) {
+    setState(() {
+      if (perVariant) {
+        _perVariantFieldCodes.add(code);
+        return;
+      }
+      _perVariantFieldCodes.remove(code);
+      final first = _firstVariantAttributes();
+      if (first == null) return;
+      final value = first[code] ?? first[_formCode(code)];
+      if (value != null) _productValues[code] = value;
+    });
+  }
+
+  /// First variant row available for value promotion; new products use the
+  /// generated rows, existing products use their saved master variants.
+  Map<String, dynamic>? _firstVariantAttributes() {
+    for (final row in _newVariants) {
+      final attributes = asJsonMap(row['attributes']);
+      if (attributes.isNotEmpty) return attributes;
+    }
+    for (final row in _editVariants) {
+      final attributes = row['attributes'] is Map
+          ? asJsonMap(row['attributes'])
+          : row;
+      if (attributes.isNotEmpty) return attributes;
+    }
+    return null;
+  }
+
+  /// Flagged attributes that are currently kept at product level.
+  Set<String> _sharedCandidateCodesForWrite() =>
+      _candidateVariantAttributeFields
+          .map(_codeKey)
+          .where((code) => !_perVariantFieldCodes.contains(code))
+          .toSet();
+
+  /// Default every flagged attribute to per-variant, then trust saved variant
+  /// rows: a code absent from every row was saved as a shared product field.
+  void _applyPerVariantSelection(List<Map<String, dynamic>> fields) {
+    final candidates = fields.where(
+      (field) =>
+          !_isCoreField(field) &&
+          field['isOffer'] != true &&
+          field['isVariantAttribute'] == true &&
+          field['isVariant'] != true &&
+          !_isCodeField(field) &&
+          (field['groupCode']?.toString().toLowerCase() ?? '') != 'inventory',
+    );
+    _perVariantFieldCodes
+      ..clear()
+      ..addAll(candidates.map(_codeKey));
+    if (_editVariants.isEmpty) return;
+    for (final code in List<String>.from(_perVariantFieldCodes)) {
+      final formCode = _formCode(code);
+      final used = _editVariants.any(
+        (row) =>
+            !_isEmptyPropertyValue(row[code]) ||
+            !_isEmptyPropertyValue(row[formCode]),
+      );
+      if (!used) _perVariantFieldCodes.remove(code);
+    }
+  }
+
   List<Map<String, dynamic>> get _editVariantFields => _fields
       .where(
         (field) =>
             field['isOffer'] != true &&
-            (field['isVariant'] == true ||
-                field['isVariantAttribute'] == true ||
-                _isCodeField(field) ||
-                (field['groupCode']?.toString().toLowerCase() ?? '') ==
-                    'inventory'),
+            !_isCoreField(field) &&
+            _isPerVariantSelectedField(field),
       )
       .toList();
   List<Map<String, dynamic>> get _variantAxes => _fields
@@ -935,7 +1011,8 @@ class _SellerProductFormState extends State<_SellerProductForm> {
         _isVariantGroupField(field)) {
       return false;
     }
-    return !_hasVariants || (!_isVariantField(field) && !_isCodeField(field));
+    if (!_hasVariants) return true;
+    return !_isPerVariantSelectedField(field) && !_isVariantGroupField(field);
   }
 
   List<Map<String, dynamic>> _sharedFieldsForSet(int index) => _fields
@@ -1120,10 +1197,24 @@ class _SellerProductFormState extends State<_SellerProductForm> {
             final editRequest = asJsonMap(_lookup['editRequest']);
             final requestedChanges = asJsonMap(editRequest['changes']);
             final productAttributes = asJsonMap(product['attributes']);
+            if (requestedChanges['variants'] is List) {
+              _editVariants = (requestedChanges['variants'] as List)
+                  .map(
+                    (variant) => Map<String, dynamic>.from(asJsonMap(variant)),
+                  )
+                  .toList();
+            } else {
+              _editVariants = _productVariants
+                  .map((variant) => Map<String, dynamic>.from(variant))
+                  .toList();
+            }
+            // Saved variants decide which flagged attributes really vary;
+            // everything else is product-level and stays shared.
+            _applyPerVariantSelection(fields);
             final values = <String, dynamic>{};
             for (final field in fields) {
               if (field['isOffer'] == true ||
-                  (_hasVariants && _isVariantField(field))) {
+                  (_hasVariants && _isPerVariantSelectedField(field))) {
                 continue;
               }
               final key = field['formCode']?.toString() ?? '';
@@ -1141,18 +1232,9 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               }
             }
             _productValues = values;
-            if (requestedChanges['variants'] is List) {
-              _editVariants = (requestedChanges['variants'] as List)
-                  .map(
-                    (variant) => Map<String, dynamic>.from(asJsonMap(variant)),
-                  )
-                  .toList();
-            } else {
-              _editVariants = _productVariants
-                  .map((variant) => Map<String, dynamic>.from(variant))
-                  .toList();
-            }
           }
+          // New products start with every flagged attribute per-variant.
+          _applyPerVariantSelection(fields);
         });
       }
     } catch (_) {
@@ -1737,12 +1819,23 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       final rootSellerSku =
           _attributeValue(_offerValues, 'sellerSku')?.toString().trim() ?? '';
       if (_found && _requestingSharedEdit) {
+        final sharedCandidateCodes = _sharedCandidateCodesForWrite();
+        final variants = _hasVariants
+            ? _editVariants.map((variant) {
+                final next = Map<String, dynamic>.from(variant);
+                for (final code in sharedCandidateCodes) {
+                  next.remove(code);
+                  next.remove(_formCode(code));
+                }
+                return next;
+              }).toList()
+            : null;
         await widget.session.api.post(
           '/api/sellers/me/catalog/products/${Uri.encodeComponent(_product['_id']?.toString() ?? '')}/edit-request',
           body: {
             'changes': {
               'hasVariants': _hasVariants,
-              if (_hasVariants) 'variants': _editVariants,
+              if (_hasVariants) 'variants': variants,
               if (!_hasVariants && rootProductCode.isNotEmpty)
                 'productCode': rootProductCode,
               ..._productValues,
@@ -1782,9 +1875,15 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           },
         );
       } else {
+        final sharedCandidateCodes = _sharedCandidateCodesForWrite();
         final variants = _hasVariants
             ? _newVariants.map((variant) {
-                final attributes = asJsonMap(variant['attributes']);
+                final attributes = Map<String, dynamic>.from(
+                  asJsonMap(variant['attributes']),
+                );
+                for (final code in sharedCandidateCodes) {
+                  attributes.remove(code);
+                }
                 final productCode = _codePair(productCodeFields, attributes);
                 return {
                   'variantId': variant['variantId'],
@@ -1950,6 +2049,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     final active = !_found || _lookup['canList'] != false;
     final hasVariantConfig =
         _variantAxes.isNotEmpty ||
+        _candidateVariantAttributeFields.isNotEmpty ||
         _newVariantFields.isNotEmpty ||
         _variantOfferFields.isNotEmpty;
     return Scaffold(
@@ -2686,6 +2786,10 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           complete: totalChecks - missingAll.length,
           missing: missingAll,
         ),
+        ?_perVariantSelectorCard(
+          marginTop: 8,
+          enabled: _editRequestStatus != 'pending_review',
+        ),
         for (var index = 0; index < _editVariants.length; index++)
           Card(
             margin: const EdgeInsets.only(top: 8),
@@ -3130,6 +3234,68 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     return null;
   }
 
+  /// "Fields per variant" picker shared by the create wizard and the
+  /// edit-request variants step.
+  Widget? _perVariantSelectorCard({
+    double marginTop = 10,
+    bool enabled = true,
+  }) {
+    if (_candidateVariantAttributeFields.isEmpty) return null;
+    final axisNames = _variantAxes
+        .map((axis) => axis['name']?.toString() ?? _codeKey(axis))
+        .join(', ');
+    return Card(
+      margin: EdgeInsets.only(top: marginTop),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Fields per variant',
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              'Choose which flagged attributes change per combination. Unselected attributes are saved once on the product and stay identical across variants.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 2,
+              children: [
+                for (final field in _candidateVariantAttributeFields)
+                  FilterChip(
+                    label: Text(
+                      field['name']?.toString() ?? _codeKey(field),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    selected: _perVariantFieldCodes.contains(_codeKey(field)),
+                    onSelected: enabled
+                        ? (selected) => _toggleSellerVariantField(
+                            _codeKey(field),
+                            selected,
+                          )
+                        : null,
+                  ),
+              ],
+            ),
+            if (axisNames.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Variant axes are always per variant: $axisNames.',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _newVariantsSection() => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -3163,6 +3329,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           ),
         ),
       ),
+      ?_perVariantSelectorCard(),
       if (_variantCombinations().isEmpty)
         const EmptyState(
           icon: Icons.view_module_outlined,

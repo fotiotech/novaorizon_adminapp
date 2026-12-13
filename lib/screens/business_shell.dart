@@ -21,6 +21,7 @@ import 'shipping_screen.dart';
 import 'users_screen.dart';
 import 'seller_requests_screen.dart';
 import 'seller_stores_screen.dart';
+import 'settings_screen.dart';
 import 'store_content_screen.dart';
 
 class BusinessShell extends StatefulWidget {
@@ -257,6 +258,10 @@ class _BusinessShellState extends State<BusinessShell> {
               key: ValueKey('attributes-${widget.session.sellerStoreId}'),
               session: widget.session,
             ),
+            SettingsScreen(
+              key: ValueKey('settings-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
         ? <Widget>[
@@ -398,6 +403,11 @@ class _BusinessShellState extends State<BusinessShell> {
               selectedIcon: Icon(Icons.tune_rounded),
               label: 'Attributes',
             ),
+            NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings_rounded),
+              label: 'Settings',
+            ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
         ? const [
@@ -482,7 +492,7 @@ class _BusinessShellState extends State<BusinessShell> {
             ('Operations', [7, 8, 13]),
             ('Marketing', [9, 10, 11, 15]),
             ('Finance', [14]),
-            ('Admin', [5, 12]),
+            ('Admin', [5, 12, 18]),
           ]
         : <(String, List<int>)>[('More', menuTabIndices)];
 

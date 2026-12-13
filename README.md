@@ -41,8 +41,11 @@ Current screens:
   category/delete actions; the product editor is a category-driven wizard
   (attribute sets → groups → fields, variant generation) with typed inputs
   (colour palette, file/URL, date, unit-aware numbers), a rich-text HTML
-  description editor (formatting toolbar + live preview) and a per-step
-  required-field progress summary.
+  description editor (formatting toolbar + live preview), a **Fields per
+  variant** selector (only attributes that truly change per combination are
+  captured per variant; the rest stay shared on the product — same behaviour
+  for platform admins and sellers) and a per-step required-field progress
+  summary.
 - **Inventory** — stock levels, low/out-of-stock filters, and inline quantity +
   low-stock-threshold adjustments.
 - **Customers** — searchable customer directory with a read-only profile detail
@@ -58,6 +61,11 @@ Current screens:
 - **Users** — directory with role filters/search, account details, and role
   changes (customer/seller/support/admin). Destructive user deletion stays in
   the web admin.
+- **Settings** — platform general settings: store identity (name, tagline,
+  description, logo/favicon upload), contact details and address, business
+  hours, commerce defaults (currency/symbol, timezone, language, order prefix,
+  low-stock threshold), maintenance mode and social links. Integration secrets
+  stay in the web admin.
 - **Shipping** — shipments (search/filters, advance delivery status — which syncs
   the order and notifies the customer — and edit tracking numbers) plus platform
   carriers (create/edit/delete with per-region base prices and delivery times).
