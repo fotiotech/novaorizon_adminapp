@@ -1239,6 +1239,84 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     }).toList();
   }
 
+  void _copyFirstNewVariantDetails() {
+    if (_newVariants.length < 2 || _newVariantFields.isEmpty) return;
+    final first = asJsonMap(_newVariants.first['attributes']);
+    setState(() {
+      for (var index = 1; index < _newVariants.length; index++) {
+        final attributes = Map<String, dynamic>.from(
+          asJsonMap(_newVariants[index]['attributes']),
+        );
+        for (final field in _newVariantFields) {
+          final code = _codeKey(field);
+          if (first.containsKey(code)) attributes[code] = first[code];
+        }
+        _newVariants[index] = {
+          ..._newVariants[index],
+          'attributes': attributes,
+        };
+      }
+    });
+    _message(
+      'Copied the first variant details to ${_newVariants.length - 1} variants.',
+    );
+  }
+
+  void _copyFirstNewVariantOffer() {
+    final selected = _newVariants
+        .where((variant) => variant['selected'] != false)
+        .toList();
+    if (selected.length < 2 || _variantOfferFields.isEmpty) return;
+    final first = asJsonMap(selected.first['offerAttributes']);
+    setState(() {
+      for (final variant in selected.skip(1)) {
+        final index = _newVariants.indexOf(variant);
+        if (index < 0) continue;
+        final offer = Map<String, dynamic>.from(
+          asJsonMap(variant['offerAttributes']),
+        );
+        for (final field in _variantOfferFields) {
+          final code = _codeKey(field);
+          if (first.containsKey(code)) offer[code] = first[code];
+        }
+        _newVariants[index] = {...variant, 'offerAttributes': offer};
+      }
+    });
+    _message(
+      'Copied the first variant offer to ${selected.length - 1} variants.',
+    );
+  }
+
+  void _copyFirstExistingVariantOffer() {
+    final selected = _productVariants
+        .where(
+          (variant) =>
+              _variantOffers[_variantIdentity(variant)]?['selected'] == true,
+        )
+        .toList();
+    if (selected.length < 2 || _variantOfferFields.isEmpty) return;
+    final first = asJsonMap(
+      _variantOffers[_variantIdentity(selected.first)]?['attributes'],
+    );
+    setState(() {
+      for (final variant in selected.skip(1)) {
+        final id = _variantIdentity(variant);
+        final offer = _variantOffers[id] ?? const <String, dynamic>{};
+        final attributes = Map<String, dynamic>.from(
+          asJsonMap(offer['attributes']),
+        );
+        for (final field in _variantOfferFields) {
+          final code = _codeKey(field);
+          if (first.containsKey(code)) attributes[code] = first[code];
+        }
+        _variantOffers[id] = {...offer, 'attributes': attributes};
+      }
+    });
+    _message(
+      'Copied the first variant offer to ${selected.length - 1} variants.',
+    );
+  }
+
   Widget _variantAxisSelector(Map<String, dynamic> field) {
     final code = _codeKey(field);
     final values = _axisValues[code] ?? const <String>[];
@@ -1295,11 +1373,67 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                     _syncNewVariants();
                   }),
                 ),
+              for (final customValue in values.where(
+                (value) => !options.contains(value),
+              ))
+                InputChip(
+                  label: Text(customValue),
+                  onDeleted: () => setState(() {
+                    _axisValues[code] = values
+                        .where((value) => value != customValue)
+                        .toList();
+                    _syncNewVariants();
+                  }),
+                ),
+              ActionChip(
+                avatar: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Add value'),
+                onPressed: () => _addSellerAxisValue(
+                  code,
+                  field['name']?.toString() ?? code,
+                ),
+              ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _addSellerAxisValue(String code, String label) async {
+    final controller = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Add $label value'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(labelText: 'Value'),
+          onSubmitted: (text) => Navigator.of(dialogContext).pop(text),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final trimmed = value?.trim() ?? '';
+    if (trimmed.isEmpty || !mounted) return;
+    setState(() {
+      final next = List<String>.from(_axisValues[code] ?? const <String>[]);
+      if (!next.contains(trimmed)) next.add(trimmed);
+      _axisValues[code] = next;
+      _syncNewVariants();
+    });
   }
 
   void _message(String message) {
@@ -1345,28 +1479,13 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: complete / total,
-                    minHeight: 6,
-                    backgroundColor: Colors.blueGrey.withValues(alpha: 0.12),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '$complete/$total $label',
-                style: TextStyle(
-                  color: Colors.blueGrey.shade600,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+          Text(
+            '$complete/$total $label',
+            style: TextStyle(
+              color: Colors.blueGrey.shade600,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           if (missing.isNotEmpty)
             Padding(
@@ -2633,28 +2752,13 @@ class _SellerProductFormState extends State<_SellerProductForm> {
         ),
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(99),
-                  child: LinearProgressIndicator(
-                    value: selectedCount / _productVariants.length,
-                    minHeight: 6,
-                    backgroundColor: Colors.blueGrey.withValues(alpha: 0.12),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '$selectedCount/${_productVariants.length} selected',
-                style: TextStyle(
-                  color: Colors.blueGrey.shade600,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
+          child: Text(
+            '$selectedCount/${_productVariants.length} variants selected',
+            style: TextStyle(
+              color: Colors.blueGrey.shade600,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
         for (var index = 0; index < _productVariants.length; index++)
@@ -2767,6 +2871,17 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           complete: totalChecks - missingAll.length,
           missing: missingAll,
         ),
+        if (selected.length > 1 && _variantOfferFields.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _copyFirstExistingVariantOffer,
+              icon: const Icon(Icons.content_copy_rounded, size: 16),
+              label: Text(
+                'Copy first variant offer to all selected (${selected.length})',
+              ),
+            ),
+          ),
         if (selected.isEmpty)
           const EmptyState(
             icon: Icons.checklist_rounded,
@@ -2859,6 +2974,17 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           complete: totalChecks - missingAll.length,
           missing: missingAll,
         ),
+        if (selected.length > 1 && _variantOfferFields.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _copyFirstNewVariantOffer,
+              icon: const Icon(Icons.content_copy_rounded, size: 16),
+              label: Text(
+                'Copy first variant offer to all (${selected.length})',
+              ),
+            ),
+          ),
         for (var index = 0; index < _newVariants.length; index++)
           Card(
             margin: const EdgeInsets.only(top: 8),
@@ -3049,6 +3175,17 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           padding: EdgeInsets.symmetric(vertical: 6),
           child: Text(
             'Showing the first 100 combinations. Reduce the selected options if you need fewer rows.',
+          ),
+        ),
+      if (_newVariants.length > 1 && _newVariantFields.isNotEmpty)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: _copyFirstNewVariantDetails,
+            icon: const Icon(Icons.content_copy_rounded, size: 16),
+            label: Text(
+              'Copy first variant details to all (${_newVariants.length})',
+            ),
           ),
         ),
       for (var index = 0; index < _newVariants.length; index++)

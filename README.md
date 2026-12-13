@@ -40,7 +40,8 @@ Current screens:
 - **Products** — searchable, filterable product list with quick status/stock/
   category/delete actions; the product editor is a category-driven wizard
   (attribute sets → groups → fields, variant generation) with typed inputs
-  (colour palette, file/URL, date, unit-aware numbers) and a per-step
+  (colour palette, file/URL, date, unit-aware numbers), a rich-text HTML
+  description editor (formatting toolbar + live preview) and a per-step
   required-field progress summary.
 - **Inventory** — stock levels, low/out-of-stock filters, and inline quantity +
   low-stock-threshold adjustments.
@@ -66,10 +67,11 @@ Current screens:
 - **Campaigns** — email/SMS campaign monitoring with audience/progress stats,
   per-status filters and start/pause sending. Creation and templates stay in the
   web admin.
-- **Catalog data** — category tree management (nested create/edit/delete with
-  parent reassignment), brand management (create/edit/delete, logo URL, active
-  status), and units & unit families (families with base units, units with
-  symbols/conversion factors/base-unit flag).
+- **Catalog data** — web-style category browsing (drill-down breadcrumbs,
+  search, product/child counts, image upload, add-child, property mapping,
+  delete), brand management (create/edit/delete, logo URL, active status), and
+  units & unit families (families with base units, units with symbols/
+  conversion factors/base-unit flag).
 - **Attributes** — dynamic catalog schema: attribute sets (title/code/sort),
   attribute groups (nested groups with parent reassignment), and attribute
   definitions (type, unit family, select options).
