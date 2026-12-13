@@ -37,7 +37,11 @@ Current screens:
 - **Orders** — searchable order list; order detail with actions (advance status,
   mark cash/offline payment received, approve/reject returns, verify returned
   items). Seller workspaces use the fulfilment screen instead.
-- **Products** — searchable product list and the product editor.
+- **Products** — searchable, filterable product list with quick status/stock/
+  category/delete actions; the product editor is a category-driven wizard
+  (attribute sets → groups → fields, variant generation) with typed inputs
+  (colour palette, file/URL, date, unit-aware numbers) and a per-step
+  required-field progress summary.
 - **Inventory** — stock levels, low/out-of-stock filters, and inline quantity +
   low-stock-threshold adjustments.
 - **Customers** — searchable customer directory with a read-only profile detail
@@ -56,6 +60,23 @@ Current screens:
 - **Shipping** — shipments (search/filters, advance delivery status — which syncs
   the order and notifies the customer — and edit tracking numbers) plus platform
   carriers (create/edit/delete with per-region base prices and delivery times).
+- **Payouts** — per-store payout batches with amount, period, destination and
+  order allocations; reconcile `processing`/`unknown` batches as paid or failed
+  with a required note (mirrors Monetbil reconciliation in the web admin).
+- **Campaigns** — email/SMS campaign monitoring with audience/progress stats,
+  per-status filters and start/pause sending. Creation and templates stay in the
+  web admin.
+- **Catalog data** — category tree management (nested create/edit/delete with
+  parent reassignment), brand management (create/edit/delete, logo URL, active
+  status), and units & unit families (families with base units, units with
+  symbols/conversion factors/base-unit flag).
+- **Attributes** — dynamic catalog schema: attribute sets (title/code/sort),
+  attribute groups (nested groups with parent reassignment), and attribute
+  definitions (type, unit family, select options).
+- **Category property mapping** — opened from a category row in Catalog data:
+  maps attribute sets → groups → attributes with required/highlight/variant/
+  variant-attribute/store-offer flags, then assigns the property to the category.
+  Inherited system properties are shown read-only.
 - **Stores / Requests** — seller stores, brand/product review requests, and store
   approvals.
 - **Store content** — seller storefront collections, promotions and blocks.

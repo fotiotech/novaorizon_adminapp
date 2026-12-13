@@ -6,10 +6,14 @@ import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
 import 'dashboard_screen.dart';
+import 'campaigns_screen.dart';
+import 'catalog_data_screen.dart';
+import 'attributes_screen.dart';
 import 'customers_screen.dart';
 import 'inventory_screen.dart';
 import 'notifications_screen.dart';
 import 'orders_screen.dart';
+import 'payouts_screen.dart';
 import 'products_screen.dart';
 import 'promotions_screen.dart';
 import 'reviews_screen.dart';
@@ -237,6 +241,22 @@ class _BusinessShellState extends State<BusinessShell> {
               key: ValueKey('shipping-${widget.session.sellerStoreId}'),
               session: widget.session,
             ),
+            PayoutsScreen(
+              key: ValueKey('payouts-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            CampaignsScreen(
+              key: ValueKey('campaigns-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            CatalogDataScreen(
+              key: ValueKey('catalog-data-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
+            AttributesScreen(
+              key: ValueKey('attributes-${widget.session.sellerStoreId}'),
+              session: widget.session,
+            ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
         ? <Widget>[
@@ -358,6 +378,26 @@ class _BusinessShellState extends State<BusinessShell> {
               selectedIcon: Icon(Icons.local_shipping_rounded),
               label: 'Shipping',
             ),
+            NavigationDestination(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+              label: 'Payouts',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.campaign_outlined),
+              selectedIcon: Icon(Icons.campaign_rounded),
+              label: 'Campaigns',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.account_tree_outlined),
+              selectedIcon: Icon(Icons.account_tree_rounded),
+              label: 'Catalog data',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_outlined),
+              selectedIcon: Icon(Icons.tune_rounded),
+              label: 'Attributes',
+            ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
         ? const [
@@ -438,8 +478,10 @@ class _BusinessShellState extends State<BusinessShell> {
         ? const <(String, List<int>)>[
             ('Sellers', [3, 4]),
             ('Storefront', [6]),
+            ('Catalog', [16, 17]),
             ('Operations', [7, 8, 13]),
-            ('Marketing', [9, 10, 11]),
+            ('Marketing', [9, 10, 11, 15]),
+            ('Finance', [14]),
             ('Admin', [5, 12]),
           ]
         : <(String, List<int>)>[('More', menuTabIndices)];

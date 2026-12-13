@@ -801,7 +801,25 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
 
   Widget _attributeSetStep(Map<String, dynamic> set) {
     final groups = _maps(set['groups']);
-    final visibleCount = _fieldsForSet(set).length;
+    final visibleFields = _fieldsForSet(set);
+    final visibleCount = visibleFields.length;
+    final requiredFields = visibleFields.where((field) {
+      if (field['isRequired'] != true) return false;
+      if (_hasVariants &&
+          _variantFields.any(
+            (variantField) => _code(variantField) == _code(field),
+          )) {
+        return false;
+      }
+      return true;
+    }).toList();
+    final filledRequired = requiredFields
+        .where((field) => !_empty(_values[_code(field)]))
+        .length;
+    final missingRequired = requiredFields
+        .where((field) => _empty(_values[_code(field)]))
+        .map((field) => field['name'] ?? field['code'])
+        .toList();
     return ListView(
       key: ValueKey('attribute-set-${set['_id'] ?? set['id']}'),
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
@@ -814,6 +832,52 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
+            ),
+          ),
+        if (requiredFields.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: filledRequired / requiredFields.length,
+                          minHeight: 6,
+                          backgroundColor: Colors.blueGrey.withValues(
+                            alpha: 0.12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$filledRequired/${requiredFields.length} required',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade600,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                if (missingRequired.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Missing: ${missingRequired.take(4).join(', ')}'
+                      '${missingRequired.length > 4 ? '…' : ''}',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade500,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         for (final group in groups) _renderGroup(group, variants: false),
@@ -913,6 +977,24 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
 
   Widget _variantsStep() {
     final combinations = _combinations();
+    final requiredVariantFields = _variantFields.where((field) {
+      if (field['isRequired'] != true) return false;
+      return !_variantAxes.any((axis) => _code(axis) == _code(field));
+    }).toList();
+    var completeRows = 0;
+    final missingAll = <String>[];
+    for (final combination in combinations) {
+      final row = _variantDraft(combination);
+      var rowComplete = true;
+      for (final field in requiredVariantFields) {
+        if (_empty(row[_code(field)])) {
+          rowComplete = false;
+          final label = (field['name'] ?? field['code']).toString();
+          if (!missingAll.contains(label)) missingAll.add(label);
+        }
+      }
+      if (rowComplete) completeRows++;
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
@@ -943,6 +1025,52 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
             ),
           ),
         ),
+        if (requiredVariantFields.isNotEmpty && combinations.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: completeRows / combinations.length,
+                          minHeight: 6,
+                          backgroundColor: Colors.blueGrey.withValues(
+                            alpha: 0.12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$completeRows/${combinations.length} variants complete',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade600,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                if (missingAll.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Missing: ${missingAll.take(4).join(', ')}'
+                      '${missingAll.length > 4 ? '…' : ''}',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade500,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         if (combinations.length >= 100)
           const Padding(
             padding: EdgeInsets.only(bottom: 8),
@@ -1114,6 +1242,7 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
       const {'category', 'categoryid'}.contains(_code.toLowerCase());
   String get _name => widget.field['name']?.toString() ?? _code;
   bool get _required => widget.field['isRequired'] == true;
+  bool get _highlight => widget.field['isHighlight'] == true;
   List<String> get _options => widget.field['options'] is List
       ? (widget.field['options'] as List)
             .map((value) => value.toString())
@@ -1144,15 +1273,7 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
   Widget build(BuildContext context) {
     final raw = widget.value;
     if (_code == 'images') return _imagesField();
-    if (_type == 'file') {
-      return InputDecorator(
-        decoration: _decoration(_name),
-        child: Text(
-          'This category file field has no uploader configured.',
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
-        ),
-      );
-    }
+    if (_type == 'file') return _fileField(raw);
     if (_code == 'relatedProducts') return _relatedProductsField();
     if (_isCategoryField) {
       return _selectField(
@@ -1216,6 +1337,14 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
             .map((unit) => unit['symbol']?.toString() ?? '')
             .where((symbol) => symbol.isNotEmpty)
             .toList();
+        final baseSymbol = units
+            .where((unit) => unit['isBaseUnit'] == true)
+            .map((unit) => unit['symbol']?.toString() ?? '')
+            .where((symbol) => symbol.isNotEmpty)
+            .firstOrNull;
+        final unitHelper = unitSymbols.isEmpty
+            ? null
+            : 'Units: ${unitSymbols.join(', ')}${baseSymbol == null ? '' : ' · base $baseSymbol'}';
         final rawUnit = unitValue['unit']?.toString();
         final selectedUnit = unitSymbols.contains(rawUnit) ? rawUnit : null;
         return Row(
@@ -1227,7 +1356,10 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                decoration: _decoration('$_name${_required ? ' *' : ''}'),
+                decoration: _decoration(
+                  '$_name${_required ? ' *' : ''}',
+                  helper: unitHelper,
+                ),
                 validator: _required
                     ? (value) => (value?.trim().isEmpty ?? true)
                           ? '$_name is required.'
@@ -1373,24 +1505,18 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
                         : 'Choose a date',
                   ),
                 ),
+                if (raw?.toString().isNotEmpty == true)
+                  TextButton(
+                    onPressed: () => widget.onChanged(''),
+                    child: const Text('Clear'),
+                  ),
                 const Icon(Icons.calendar_month_outlined),
               ],
             ),
           ),
         );
       case 'color':
-        return TextFormField(
-          initialValue: raw?.toString() ?? '',
-          decoration: _decoration(
-            '$_name${_required ? ' *' : ''}',
-            hint: '#RRGGBB',
-          ).copyWith(prefixIcon: const Icon(Icons.palette_outlined)),
-          validator: _required
-              ? (value) =>
-                    (value?.isEmpty ?? true) ? '$_name is required.' : null
-              : null,
-          onChanged: widget.onChanged,
-        );
+        return _colorField(raw);
       case 'url':
       case 'text':
       default:
@@ -1405,22 +1531,150 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
             hint: _type == 'url' ? 'https://' : null,
           ),
           keyboardType: _type == 'url' ? TextInputType.url : TextInputType.text,
-          validator: _required
-              ? (value) => (value?.trim().isEmpty ?? true)
-                    ? '$_name is required.'
-                    : null
-              : null,
+          validator: (value) {
+            final text = value?.trim() ?? '';
+            if (_required && text.isEmpty) return '$_name is required.';
+            if (text.isNotEmpty &&
+                _type == 'url' &&
+                !text.startsWith('http://') &&
+                !text.startsWith('https://')) {
+              return 'Enter a full URL starting with http(s)://';
+            }
+            return null;
+          },
           onChanged: widget.onChanged,
         );
     }
   }
 
-  InputDecoration _decoration(String label, {String? hint}) => InputDecoration(
-    labelText: label,
-    hintText: hint,
-    border: const OutlineInputBorder(),
-    isDense: true,
-  );
+  InputDecoration _decoration(String label, {String? hint, String? helper}) =>
+      InputDecoration(
+        labelText: label,
+        hintText: hint,
+        helperText:
+            helper ?? (_highlight ? 'Highlighted storefront attribute' : null),
+        helperMaxLines: 2,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      );
+
+  Widget _fileField(dynamic raw) {
+    return TextFormField(
+      initialValue: raw?.toString() ?? '',
+      keyboardType: TextInputType.url,
+      decoration: _decoration(
+        '$_name${_required ? ' *' : ''}',
+        hint: 'https://…',
+        helper: 'Paste a link to the file (image, PDF, document).',
+      ),
+      validator: (value) {
+        final text = value?.trim() ?? '';
+        if (_required && text.isEmpty) return '$_name is required.';
+        if (text.isNotEmpty &&
+            !text.startsWith('http://') &&
+            !text.startsWith('https://')) {
+          return 'Enter a full URL starting with http(s)://';
+        }
+        return null;
+      },
+      onChanged: (text) => widget.onChanged(text.trim()),
+    );
+  }
+
+  static const _colorPresets = [
+    '#000000',
+    '#FFFFFF',
+    '#B42318',
+    '#F4B740',
+    '#137A49',
+    '#1D4ED8',
+    '#7C3AED',
+    '#DB2777',
+    '#6B7280',
+    '#8B5E3C',
+  ];
+
+  Color? _parseColor(String raw) {
+    var value = raw.trim().replaceFirst('#', '');
+    if (value.length == 3) {
+      value = value.split('').map((char) => '$char$char').join();
+    }
+    if (value.length != 6) return null;
+    final parsed = int.tryParse(value, radix: 16);
+    return parsed == null ? null : Color(0xFF000000 | parsed);
+  }
+
+  Widget _colorField(dynamic raw) {
+    final value = raw?.toString() ?? '';
+    final preview = _parseColor(value);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextFormField(
+          key: ValueKey('color-${widget.instanceId}-$value'),
+          initialValue: value,
+          decoration:
+              _decoration(
+                '$_name${_required ? ' *' : ''}',
+                hint: '#RRGGBB',
+              ).copyWith(
+                prefixIcon: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: preview ?? Colors.transparent,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                    child: preview == null
+                        ? const Icon(Icons.palette_outlined, size: 14)
+                        : null,
+                  ),
+                ),
+              ),
+          validator: (input) {
+            final text = input?.trim() ?? '';
+            if (_required && text.isEmpty) return '$_name is required.';
+            if (text.isNotEmpty && _parseColor(text) == null) {
+              return 'Enter a hex colour like #FF8800.';
+            }
+            return null;
+          },
+          onChanged: (text) => widget.onChanged(text.trim()),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final preset in _colorPresets)
+              InkWell(
+                borderRadius: BorderRadius.circular(99),
+                onTap: () => widget.onChanged(preset),
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: _parseColor(preset),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: value.toUpperCase() == preset
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.outlineVariant,
+                      width: value.toUpperCase() == preset ? 2.5 : 1,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _selectField(
     dynamic raw, {

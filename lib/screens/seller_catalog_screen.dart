@@ -75,6 +75,8 @@ class SellerCatalogScreen extends StatefulWidget {
 
 class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
   final _barcode = TextEditingController();
+  final _listingSearch = TextEditingController();
+  String _listingFilter = 'all';
   List<Map<String, dynamic>> _listings = [];
   List<Map<String, dynamic>> _brands = [];
   List<Map<String, dynamic>> _categories = [];
@@ -96,6 +98,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
   @override
   void dispose() {
     _barcode.dispose();
+    _listingSearch.dispose();
     super.dispose();
   }
 
@@ -297,6 +300,24 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  List<Map<String, dynamic>> get _visibleListings {
+    final query = _listingSearch.text.trim().toLowerCase();
+    return _listings.where((listing) {
+      final active = listing['isActive'] == true;
+      if (_listingFilter == 'active' && !active) return false;
+      if (_listingFilter == 'inactive' && active) return false;
+      if (query.isEmpty) return true;
+      final product = asJsonMap(listing['productId']);
+      final name = product['name']?.toString().toLowerCase() ?? '';
+      final sku = listing['sku']?.toString().toLowerCase() ?? '';
+      final brand =
+          asJsonMap(product['brand'])['name']?.toString().toLowerCase() ?? '';
+      return name.contains(query) ||
+          sku.contains(query) ||
+          brand.contains(query);
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading && _listings.isEmpty && _error == null) {
@@ -394,7 +415,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Your listings (${_listings.length})',
+                  'Your listings (${_visibleListings.length})',
                   style: Theme.of(context).textTheme.titleMedium
                       ?.copyWith(fontWeight: FontWeight.w800),
                 ),
@@ -407,6 +428,41 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
             ],
           ),
           const SizedBox(height: 8),
+          TextField(
+            controller: _listingSearch,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Search listings',
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _listingSearch.text.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _listingSearch.clear();
+                        setState(() {});
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final entry in const [
+                ('all', 'All'),
+                ('active', 'Active'),
+                ('inactive', 'Inactive'),
+              ])
+                ChoiceChip(
+                  label: Text(entry.$2),
+                  showCheckmark: false,
+                  selected: _listingFilter == entry.$1,
+                  onSelected: (_) => setState(() => _listingFilter = entry.$1),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
           if (_listings.isEmpty)
             const Card(
               child: EmptyState(
@@ -414,8 +470,16 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
                 title: 'No listings yet',
                 message: 'Find a catalog product or create your first product and store offer.',
               ),
+            )
+          else if (_visibleListings.isEmpty)
+            const Card(
+              child: EmptyState(
+                icon: Icons.search_off_rounded,
+                title: 'No listings match',
+                message: 'Try a different search or status filter.',
+              ),
             ),
-          for (final listing in _listings) ...[
+          for (final listing in _visibleListings) ...[
             _SellerListingCard(
               listing: listing,
               busy: _busyListing == listing['_id']?.toString(),
@@ -1244,6 +1308,90 @@ class _SellerProductFormState extends State<_SellerProductForm> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  List<String> _missingRequiredLabels(
+    Map<String, dynamic> values,
+    List<Map<String, dynamic>> fields,
+  ) => [
+    for (final field in fields)
+      if (field['isRequired'] == true &&
+          _isEmptyPropertyValue(_attributeValue(values, _codeKey(field))))
+        (field['name'] ?? _codeKey(field)).toString(),
+  ];
+
+  ({int total, int complete, List<String> missing}) _requiredProgress(
+    Map<String, dynamic> values,
+    List<Map<String, dynamic>> fields,
+  ) {
+    final required = fields
+        .where((field) => field['isRequired'] == true)
+        .toList();
+    final missing = _missingRequiredLabels(values, required);
+    return (
+      total: required.length,
+      complete: required.length - missing.length,
+      missing: missing,
+    );
+  }
+
+  Widget _requiredProgressBanner({
+    required String label,
+    required int total,
+    required int complete,
+    required List<String> missing,
+  }) {
+    if (total <= 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: complete / total,
+                    minHeight: 6,
+                    backgroundColor: Colors.blueGrey.withValues(alpha: 0.12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '$complete/$total $label',
+                style: TextStyle(
+                  color: Colors.blueGrey.shade600,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          if (missing.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Missing: ${missing.take(4).join(', ')}'
+                '${missing.length > 4 ? '…' : ''}',
+                style: TextStyle(color: Colors.blueGrey.shade500, fontSize: 11),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _rootOfferProgressBanner() {
+    final progress = _requiredProgress(_offerValues, _rootOfferFields);
+    return _requiredProgressBanner(
+      label: 'required offer fields',
+      total: progress.total,
+      complete: progress.complete,
+      missing: progress.missing,
+    );
+  }
+
   void _advanceWizard() {
     if (!_validateWizardStep()) return;
     if (_formStep < _wizardStepCount - 1) {
@@ -1787,7 +1935,8 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               else if (_isVariantWizardStep)
                 _existingVariantSelectionStep()
               else if (_isOfferWizardStep) ...[
-                if (_rootOfferFields.isNotEmpty)
+                if (_rootOfferFields.isNotEmpty) ...[
+                  _rootOfferProgressBanner(),
                   _categoryPropertyGroups(
                     title: 'Your store offer details',
                     fields: _rootOfferFields,
@@ -1796,6 +1945,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                         setState(() => _offerValues[key] = value),
                     instanceKey: 'root-offer',
                   ),
+                ],
                 if (_hasVariants) _existingVariantOffersSection(),
                 if (_offerFields.isEmpty)
                   const Card(
@@ -1848,7 +1998,8 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               else if (_isVariantWizardStep)
                 _newVariantsSection()
               else if (_isOfferWizardStep) ...[
-                if (_rootOfferFields.isNotEmpty)
+                if (_rootOfferFields.isNotEmpty) ...[
+                  _rootOfferProgressBanner(),
                   _categoryPropertyGroups(
                     title: 'Your store offer details',
                     fields: _rootOfferFields,
@@ -1857,6 +2008,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                         setState(() => _offerValues[key] = value),
                     instanceKey: 'root-offer',
                   ),
+                ],
                 if (_hasVariants && _variantOfferFields.isNotEmpty)
                   _newVariantOffersSection(),
                 if (_offerFields.isEmpty)
@@ -1926,6 +2078,16 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     final groups = set['groups'] is List
         ? (set['groups'] as List).map(asJsonMap).toList()
         : <Map<String, dynamic>>[];
+    final requiredFields = fields
+        .where((field) => field['isRequired'] == true)
+        .toList();
+    final missingRequired = requiredFields
+        .where(
+          (field) =>
+              _isEmptyPropertyValue(_attributeValue(values, _codeKey(field))),
+        )
+        .toList();
+    final filledRequired = requiredFields.length - missingRequired.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1937,6 +2099,52 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
+            ),
+          ),
+        if (requiredFields.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(99),
+                        child: LinearProgressIndicator(
+                          value: filledRequired / requiredFields.length,
+                          minHeight: 6,
+                          backgroundColor: Colors.blueGrey.withValues(
+                            alpha: 0.12,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '$filledRequired/${requiredFields.length} required',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade600,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                if (missingRequired.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Missing: ${missingRequired.take(4).map((field) => field['name'] ?? _codeKey(field)).join(', ')}'
+                      '${missingRequired.length > 4 ? '…' : ''}',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade500,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         for (final group in groups)
@@ -2336,46 +2544,62 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     return false;
   }
 
-  Widget _editVariantsStep() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        'Master variants',
-        style: Theme.of(context).textTheme.titleSmall
-            ?.copyWith(fontWeight: FontWeight.w800),
-      ),
-      for (var index = 0; index < _editVariants.length; index++)
-        Card(
-          margin: const EdgeInsets.only(top: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _variantLabel(_editVariants[index]),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                if (_editVariantFields.isNotEmpty)
-                  _categoryPropertyGroups(
-                    title: 'Shared variant details',
-                    fields: _editVariantFields,
-                    values: _editVariants[index],
-                    onChanged: (key, value) => setState(() {
-                      _editVariants[index] = {
-                        ..._editVariants[index],
-                        key: value,
-                      };
-                    }),
-                    instanceKey:
-                        'edit-variant-${_editVariants[index]['variantId'] ?? index}',
+  Widget _editVariantsStep() {
+    var totalChecks = 0;
+    final missingAll = <String>[];
+    for (final variant in _editVariants) {
+      final progress = _requiredProgress(variant, _editVariantFields);
+      totalChecks += progress.total;
+      missingAll.addAll(progress.missing);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Master variants',
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        _requiredProgressBanner(
+          label: 'required variant fields',
+          total: totalChecks,
+          complete: totalChecks - missingAll.length,
+          missing: missingAll,
+        ),
+        for (var index = 0; index < _editVariants.length; index++)
+          Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _variantLabel(_editVariants[index]),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-              ],
+                  if (_editVariantFields.isNotEmpty)
+                    _categoryPropertyGroups(
+                      title: 'Shared variant details',
+                      fields: _editVariantFields,
+                      values: _editVariants[index],
+                      onChanged: (key, value) => setState(() {
+                        _editVariants[index] = {
+                          ..._editVariants[index],
+                          key: value,
+                        };
+                      }),
+                      instanceKey:
+                          'edit-variant-${_editVariants[index]['variantId'] ?? index}',
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 
   String _variantIdentity(Map<String, dynamic> variant) =>
       variant['variantId']?.toString() ??
@@ -2391,6 +2615,12 @@ class _SellerProductFormState extends State<_SellerProductForm> {
         message: 'This product has no variants available to offer.',
       );
     }
+    final selectedCount = _productVariants
+        .where(
+          (variant) =>
+              _variantOffers[_variantIdentity(variant)]?['selected'] == true,
+        )
+        .length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2399,6 +2629,32 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           child: Text(
             'Choose which variants your store will offer.',
             style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(99),
+                  child: LinearProgressIndicator(
+                    value: selectedCount / _productVariants.length,
+                    minHeight: 6,
+                    backgroundColor: Colors.blueGrey.withValues(alpha: 0.12),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '$selectedCount/${_productVariants.length} selected',
+                style: TextStyle(
+                  color: Colors.blueGrey.shade600,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
         ),
         for (var index = 0; index < _productVariants.length; index++)
@@ -2484,6 +2740,16 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     final selected = _productVariants.where((variant) {
       return _variantOffers[_variantIdentity(variant)]?['selected'] == true;
     }).toList();
+    var totalChecks = 0;
+    final missingAll = <String>[];
+    for (final variant in selected) {
+      final attributes = asJsonMap(
+        _variantOffers[_variantIdentity(variant)]?['attributes'],
+      );
+      final progress = _requiredProgress(attributes, _variantOfferFields);
+      totalChecks += progress.total;
+      missingAll.addAll(progress.missing);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2494,6 +2760,12 @@ class _SellerProductFormState extends State<_SellerProductForm> {
             style: Theme.of(context).textTheme.titleSmall
                 ?.copyWith(fontWeight: FontWeight.w800),
           ),
+        ),
+        _requiredProgressBanner(
+          label: 'required variant offer fields',
+          total: totalChecks,
+          complete: totalChecks - missingAll.length,
+          missing: missingAll,
         ),
         if (selected.isEmpty)
           const EmptyState(
@@ -2507,6 +2779,10 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               final id = _variantIdentity(variant);
               final offer = _variantOffers[id] ?? const <String, dynamic>{};
               final attributes = asJsonMap(offer['attributes']);
+              final missing = _missingRequiredLabels(
+                attributes,
+                _variantOfferFields,
+              );
               return Card(
                 margin: const EdgeInsets.only(bottom: 9),
                 child: Padding(
@@ -2518,6 +2794,17 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                         _variantLabel(variant),
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
+                      if (missing.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'Missing: ${missing.take(3).join(', ')}',
+                            style: TextStyle(
+                              color: Colors.blueGrey.shade500,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
                       if (_variantOfferFields.isNotEmpty)
                         _categoryPropertyGroups(
                           title: 'Store offer attributes',
@@ -2541,65 +2828,86 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     );
   }
 
-  Widget _newVariantOffersSection() => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 4),
-        child: Text(
-          'Your offer for each variant',
-          style: Theme.of(context).textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-      ),
-      for (var index = 0; index < _newVariants.length; index++)
-        Card(
-          margin: const EdgeInsets.only(top: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _variantLabel(asJsonMap(_newVariants[index]['attributes'])),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _newVariants[index]['selected'] != false,
-                  title: const Text('Offer this variant in my store'),
-                  onChanged: (selected) => setState(() {
-                    _newVariants[index] = {
-                      ..._newVariants[index],
-                      'selected': selected == true,
-                    };
-                  }),
-                ),
-                if (_newVariants[index]['selected'] != false &&
-                    _variantOfferFields.isNotEmpty)
-                  _categoryPropertyGroups(
-                    title: 'Store offer attributes',
-                    fields: _variantOfferFields,
-                    values: asJsonMap(_newVariants[index]['offerAttributes']),
-                    onChanged: (key, value) => setState(() {
-                      final variant = _newVariants[index];
-                      _newVariants[index] = {
-                        ...variant,
-                        'offerAttributes': {
-                          ...asJsonMap(variant['offerAttributes']),
-                          key: value,
-                        },
-                      };
-                    }),
-                    instanceKey:
-                        'variant-offer-${_newVariants[index]['variantId']}',
-                  ),
-              ],
-            ),
+  Widget _newVariantOffersSection() {
+    final selected = _newVariants
+        .where((variant) => variant['selected'] != false)
+        .toList();
+    var totalChecks = 0;
+    final missingAll = <String>[];
+    for (final variant in selected) {
+      final progress = _requiredProgress(
+        asJsonMap(variant['offerAttributes']),
+        _variantOfferFields,
+      );
+      totalChecks += progress.total;
+      missingAll.addAll(progress.missing);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 4),
+          child: Text(
+            'Your offer for each variant',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
         ),
-    ],
-  );
+        _requiredProgressBanner(
+          label: 'required variant offer fields',
+          total: totalChecks,
+          complete: totalChecks - missingAll.length,
+          missing: missingAll,
+        ),
+        for (var index = 0; index < _newVariants.length; index++)
+          Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _variantLabel(asJsonMap(_newVariants[index]['attributes'])),
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: _newVariants[index]['selected'] != false,
+                    title: const Text('Offer this variant in my store'),
+                    onChanged: (selected) => setState(() {
+                      _newVariants[index] = {
+                        ..._newVariants[index],
+                        'selected': selected == true,
+                      };
+                    }),
+                  ),
+                  if (_newVariants[index]['selected'] != false &&
+                      _variantOfferFields.isNotEmpty)
+                    _categoryPropertyGroups(
+                      title: 'Store offer attributes',
+                      fields: _variantOfferFields,
+                      values: asJsonMap(_newVariants[index]['offerAttributes']),
+                      onChanged: (key, value) => setState(() {
+                        final variant = _newVariants[index];
+                        _newVariants[index] = {
+                          ...variant,
+                          'offerAttributes': {
+                            ...asJsonMap(variant['offerAttributes']),
+                            key: value,
+                          },
+                        };
+                      }),
+                      instanceKey:
+                          'variant-offer-${_newVariants[index]['variantId']}',
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 
   Widget _buildFormActions(bool active) {
     final blocked =
