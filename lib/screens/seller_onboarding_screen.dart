@@ -18,10 +18,16 @@ class SellerOnboardingScreen extends StatefulWidget {
     super.key,
     required this.session,
     this.onCompleted,
+    this.embedded = false,
   });
 
   final AdminSession session;
   final Future<void> Function()? onCompleted;
+
+  /// Rendered inside the seller workspace (Home tab) instead of a pushed
+  /// route: no scaffold/app bar and completion refreshes the parent instead of
+  /// popping.
+  final bool embedded;
 
   @override
   State<SellerOnboardingScreen> createState() => _SellerOnboardingScreenState();
@@ -169,7 +175,11 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
         _done = true;
         _pending = _status != 'approved';
       } else {
-        _step = currentStep.clamp(1, 3);
+        _done = false;
+        // A store with all fields filled but not yet approved (for example a
+        // rejected legacy application) must stay editable: land on the last
+        // step instead of showing the completion screen.
+        _step = currentStep >= 4 ? 3 : currentStep.clamp(1, 3);
       }
     });
   }
@@ -369,14 +379,11 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: Text(_tr('seller.title'))),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _done
-            ? _successView(colors)
-            : ListView(
+    final Widget content = _loading
+        ? const Center(child: CircularProgressIndicator())
+        : _done
+        ? _successView(colors)
+        : ListView(
                 padding: const EdgeInsets.fromLTRB(
                   kScreenPadding,
                   8,
@@ -384,6 +391,15 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                   24,
                 ),
                 children: [
+                  if (widget.embedded) ...[
+                    Text(
+                      _tr('seller.title'),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -498,8 +514,11 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
-              ),
-      ),
+              );
+    if (widget.embedded) return SafeArea(child: content);
+    return Scaffold(
+      appBar: AppBar(title: Text(_tr('seller.title'))),
+      body: SafeArea(child: content),
     );
   }
 
@@ -915,6 +934,10 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: () async {
+                    if (widget.embedded) {
+                      await widget.onCompleted?.call();
+                      return;
+                    }
                     if (_pending) {
                       Navigator.of(context).pop();
                       return;

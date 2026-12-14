@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/admin_session.dart';
-import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
+import 'seller_onboarding_screen.dart';
 
 class SellerOverviewScreen extends StatefulWidget {
   const SellerOverviewScreen({
@@ -69,16 +69,38 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
     }
   }
 
+  Future<void> _handleOnboarded() async {
+    await widget.session.refreshUser();
+    try {
+      final storeId =
+          widget.seller?['_id']?.toString() ?? widget.session.sellerStoreId;
+      final seller = asJsonMap(
+        await widget.session.api.get(
+          '/api/sellers/me',
+          query: {
+            if (storeId != null && storeId.isNotEmpty) 'storeId': storeId,
+          },
+        ),
+      );
+      if (seller.isNotEmpty) widget.onSellerChanged(seller);
+    } catch (_) {
+      // The parent reloads the workspace context on its next navigation.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final seller = widget.seller;
     if (seller == null ||
         seller['status'] == 'draft' ||
         seller['status'] == 'rejected') {
-      return _SellerApplicationForm(
+      // Self-serve onboarding is always the 3-step flow (account → store →
+      // payment), embedded in the Home tab instead of the legacy one-page
+      // seller application form.
+      return SellerOnboardingScreen(
         session: widget.session,
-        seller: seller,
-        onSaved: widget.onSellerChanged,
+        embedded: true,
+        onCompleted: _handleOnboarded,
       );
     }
     if (seller['status'] == 'pending') {
@@ -230,291 +252,6 @@ class _SellerOverviewScreenState extends State<SellerOverviewScreen> {
       ),
     );
   }
-}
-
-class _SellerApplicationForm extends StatefulWidget {
-  const _SellerApplicationForm({
-    required this.session,
-    required this.seller,
-    required this.onSaved,
-  });
-
-  final AdminSession session;
-  final Map<String, dynamic>? seller;
-  final ValueChanged<Map<String, dynamic>?> onSaved;
-
-  @override
-  State<_SellerApplicationForm> createState() => _SellerApplicationFormState();
-}
-
-class _SellerApplicationFormState extends State<_SellerApplicationForm> {
-  final _formKey = GlobalKey<FormState>();
-  late final Map<String, TextEditingController> _controllers;
-  bool _saving = false;
-
-  @override
-  void initState() {
-    super.initState();
-    final seller = widget.seller ?? const <String, dynamic>{};
-    final address = asJsonMap(seller['pickupAddress']);
-    _controllers = {
-      'businessName': TextEditingController(
-        text: seller['businessName']?.toString() ?? '',
-      ),
-      'legalName': TextEditingController(
-        text: seller['legalName']?.toString() ?? '',
-      ),
-      'email': TextEditingController(
-        text: seller['email']?.toString() ?? widget.session.user?.email ?? '',
-      ),
-      'phone': TextEditingController(text: seller['phone']?.toString() ?? ''),
-      'website': TextEditingController(
-        text: seller['website']?.toString() ?? '',
-      ),
-      'registrationNumber': TextEditingController(
-        text: seller['registrationNumber']?.toString() ?? '',
-      ),
-      'street': TextEditingController(
-        text: address['street']?.toString() ?? '',
-      ),
-      'city': TextEditingController(text: address['city']?.toString() ?? ''),
-      'region': TextEditingController(
-        text: address['region']?.toString() ?? '',
-      ),
-      'country': TextEditingController(
-        text: address['country']?.toString() ?? 'CM',
-      ),
-      'deliveryRegions': TextEditingController(
-        text: (seller['deliveryRegions'] as List? ?? const []).join(', '),
-      ),
-      'deliveryFee': TextEditingController(
-        text: seller['deliveryFee']?.toString() ?? '0',
-      ),
-      'freeDeliveryThreshold': TextEditingController(
-        text: seller['freeDeliveryThreshold']?.toString() ?? '',
-      ),
-      'estimatedDeliveryDays': TextEditingController(
-        text: seller['estimatedDeliveryDays']?.toString() ?? '3',
-      ),
-      'deliveryInstructions': TextEditingController(
-        text: seller['deliveryInstructions']?.toString() ?? '',
-      ),
-    };
-  }
-
-  @override
-  void dispose() {
-    for (final controller in _controllers.values) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
-  String value(String key) => _controllers[key]!.text.trim();
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _saving = true);
-    try {
-      final response = await widget.session.api.post(
-        '/api/sellers/apply',
-        body: {
-          'businessName': value('businessName'),
-          'legalName': value('legalName'),
-          'email': value('email'),
-          'phone': value('phone'),
-          'website': value('website'),
-          'registrationNumber': value('registrationNumber'),
-          'pickupAddress': {
-            'street': value('street'),
-            'city': value('city'),
-            'region': value('region'),
-            'country': value('country').toUpperCase(),
-          },
-          'deliveryRegions': value('deliveryRegions')
-              .split(',')
-              .map((region) => region.trim())
-              .where((region) => region.isNotEmpty)
-              .toList(),
-          'deliveryFee': double.tryParse(value('deliveryFee')) ?? -1,
-          'freeDeliveryThreshold': value('freeDeliveryThreshold').isEmpty
-              ? null
-              : double.tryParse(value('freeDeliveryThreshold')),
-          'estimatedDeliveryDays':
-              int.tryParse(value('estimatedDeliveryDays')) ?? 3,
-          'deliveryInstructions': value('deliveryInstructions'),
-        },
-      );
-      final seller = asJsonMap(response);
-      await widget.session.refreshUser();
-      widget.onSaved(seller);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Seller account active. You can start listing products.',
-            ),
-          ),
-        );
-      }
-    } on ApiException catch (exception) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(exception.message)));
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final rejected = widget.seller?['status'] == 'rejected';
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      children: [
-        _PageHeading(
-          eyebrow: 'Sell on Novaorizon',
-          title: 'Set up your seller account',
-          subtitle: 'Seller accounts are free during launch. You arrange delivery and collect cash from customers directly.',
-        ),
-        if (rejected) ...[
-          Card(
-            color: const Color(0xFFFFF5D9),
-            child: ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('Changes requested'),
-              subtitle: Text(
-                widget.seller?['statusNote']?.toString() ??
-                    'Review your details and resubmit.',
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        Card(
-          child: Form(
-            key: _formKey,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _textField('businessName', 'Store name', required: true),
-                  _textField(
-                    'legalName',
-                    'Legal business name',
-                    required: true,
-                  ),
-                  _textField(
-                    'email',
-                    'Contact email',
-                    required: true,
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  _textField(
-                    'phone',
-                    'Phone',
-                    required: true,
-                    keyboardType: TextInputType.phone,
-                  ),
-                  _textField(
-                    'website',
-                    'Website (optional)',
-                    keyboardType: TextInputType.url,
-                  ),
-                  _textField(
-                    'registrationNumber',
-                    'Registration number (optional)',
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Divider(),
-                  ),
-                  Text(
-                    'Pickup and delivery',
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  _textField('street', 'Pickup street address', required: true),
-                  _textField('city', 'City', required: true),
-                  _textField('region', 'Region', required: true),
-                  _textField(
-                    'country',
-                    'Country code (2 letters)',
-                    required: true,
-                    maxLength: 2,
-                  ),
-                  _textField(
-                    'deliveryRegions',
-                    'Delivery regions (comma-separated)',
-                    required: true,
-                  ),
-                  _textField(
-                    'deliveryFee',
-                    'Delivery fee (CFA)',
-                    required: true,
-                    keyboardType: TextInputType.number,
-                  ),
-                  _textField(
-                    'freeDeliveryThreshold',
-                    'Free delivery above (optional)',
-                    keyboardType: TextInputType.number,
-                  ),
-                  _textField(
-                    'estimatedDeliveryDays',
-                    'Estimated delivery days',
-                    required: true,
-                    keyboardType: TextInputType.number,
-                  ),
-                  _textField(
-                    'deliveryInstructions',
-                    'Delivery instructions (optional)',
-                    maxLines: 3,
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    onPressed: _saving ? null : _submit,
-                    child: _saving
-                        ? const SizedBox.square(
-                            dimension: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Text('Activate seller account'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _textField(
-    String key,
-    String label, {
-    bool required = false,
-    TextInputType? keyboardType,
-    int? maxLength,
-    int maxLines = 1,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: TextFormField(
-      controller: _controllers[key],
-      keyboardType: keyboardType,
-      maxLength: maxLength,
-      maxLines: maxLines,
-      textCapitalization: key == 'country'
-          ? TextCapitalization.characters
-          : TextCapitalization.none,
-      decoration: InputDecoration(labelText: label),
-      validator: required
-          ? (text) => (text?.trim().isEmpty ?? true) ? 'Required' : null
-          : null,
-    ),
-  );
 }
 
 class _PageHeading extends StatelessWidget {
