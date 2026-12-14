@@ -5,6 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
+import '../navigation/admin_nav_generated.dart';
+import '../navigation/admin_nav_icons.dart';
+import 'seller_orders_screen.dart';
+import 'parity_screens.dart';
 import 'dashboard_screen.dart';
 import 'campaigns_screen.dart';
 import 'catalog_data_screen.dart';
@@ -42,6 +46,8 @@ class _BusinessShellState extends State<BusinessShell> {
   String? _sellerContextError;
   Map<String, dynamic>? _seller;
   List<Map<String, dynamic>> _stores = [];
+  AdminNavSection? _navSection;
+  List<AdminNavLink> _navTrail = const <AdminNavLink>[];
 
   @override
   void initState() {
@@ -484,22 +490,11 @@ class _BusinessShellState extends State<BusinessShell> {
     final titles = destinations
         .map((destination) => destination.label)
         .toList();
-    final menuSections = isAdmin
-        ? const <(String, List<int>)>[
-            ('Sellers', [3, 4]),
-            ('Storefront', [6]),
-            ('Catalog', [16, 17]),
-            ('Operations', [7, 8, 13]),
-            ('Marketing', [9, 10, 11, 15]),
-            ('Finance', [14]),
-            ('Admin', [5, 12, 18]),
-          ]
-        : <(String, List<int>)>[('More', menuTabIndices)];
 
     return Scaffold(
       key: _scaffoldKey,
       extendBody: true,
-      drawer: _menuDrawer(destinations, menuSections),
+      drawer: _navDrawer(),
       appBar: AppBar(
         titleSpacing: 20,
         title: Column(
@@ -621,15 +616,312 @@ class _BusinessShellState extends State<BusinessShell> {
     );
   }
 
-  Widget _menuDrawer(
-    List<NavigationDestination> destinations,
-    List<(String, List<int>)> sections,
+  /* ------------------------------------------------------------------ */
+  /* Drill-down navigation — mirrors shared/admin-navigation.json        */
+  /* ------------------------------------------------------------------ */
+
+  List<AdminNavSection> _visibleNavSections() {
+    final role = widget.session.user?.role;
+    if (role == null) return const <AdminNavSection>[];
+    final visible = <AdminNavSection>[];
+    for (final section in adminNavSections) {
+      final sectionRoles = section.roles.isEmpty
+          ? const <String>['admin']
+          : section.roles;
+      if (!sectionRoles.contains(role)) continue;
+      final links = _filterNavLinks(section.links, sectionRoles, role);
+      if (links.isEmpty) continue;
+      visible.add(
+        AdminNavSection(
+          id: section.id,
+          title: section.title,
+          icon: section.icon,
+          roles: section.roles,
+          links: links,
+        ),
+      );
+    }
+    return visible;
+  }
+
+  List<AdminNavLink> _filterNavLinks(
+    List<AdminNavLink> links,
+    List<String> inheritedRoles,
+    String role,
   ) {
+    final result = <AdminNavLink>[];
+    for (final link in links) {
+      final roles = link.roles.isEmpty ? inheritedRoles : link.roles;
+      if (!roles.contains(role)) continue;
+      result.add(
+        AdminNavLink(
+          id: link.id,
+          label: link.label,
+          icon: link.icon,
+          web: link.web,
+          mobile: link.mobile,
+          roles: link.roles,
+          badge: link.badge,
+          children: _filterNavLinks(link.children, roles, role),
+        ),
+      );
+    }
+    return result;
+  }
+
+  int? _tabIndexForKey(String key) {
+    final role = widget.session.user?.role;
+    if (role == 'admin') {
+      const map = <String, int>{
+        'dashboard': 0,
+        'orders': 1,
+        'products': 2,
+        'sellerStores': 3,
+        'sellerRequests': 4,
+        'account': 5,
+        'storeContent': 6,
+        'placements': 6,
+        'inventory': 7,
+        'customers': 8,
+        'promotions': 9,
+        'reviews': 10,
+        'users': 12,
+        'shipping': 13,
+        'payouts': 14,
+        'campaigns': 15,
+        'catalogData': 16,
+        'attributes': 17,
+        'settings': 18,
+      };
+      return map[key];
+    }
+    final sellerApproved = _seller?['status'] == 'approved';
+    if (role == 'seller' && sellerApproved) {
+      const map = <String, int>{
+        'dashboard': 0,
+        'products': 1,
+        'orders': 2,
+        'account': 3,
+        'storeContent': 4,
+        'placements': 4,
+      };
+      return map[key];
+    }
+    if (role == 'seller') {
+      const map = <String, int>{'dashboard': 0, 'orders': 1, 'account': 2};
+      return map[key];
+    }
+    if (role == 'customer') {
+      return key == 'account' ? 1 : null;
+    }
+    return null;
+  }
+
+  Widget? _pushedScreenForKey(String key) {
+    final session = widget.session;
+    switch (key) {
+      case 'finance':
+        return FinanceScreen(session: session);
+      case 'invoices':
+        return InvoicesScreen(session: session);
+      case 'contactMessages':
+        return ContactMessagesScreen(session: session);
+      case 'paymentSettings':
+        return PaymentSettingsScreen(session: session);
+      case 'analytics':
+        return AnalyticsScreen(session: session);
+      case 'customers':
+        return CustomersScreen(
+          key: ValueKey('customers-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'users':
+        return UsersScreen(
+          key: ValueKey('users-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'shipping':
+        return ShippingScreen(
+          key: ValueKey('shipping-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'payouts':
+        if (session.user?.role != 'admin') {
+          return SellerOrdersScreen(
+            key: ValueKey('seller-payouts-${session.sellerStoreId}'),
+            session: session,
+          );
+        }
+        return PayoutsScreen(
+          key: ValueKey('payouts-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'campaigns':
+        return CampaignsScreen(
+          key: ValueKey('campaigns-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'catalogData':
+      case 'categoryProperty':
+        return CatalogDataScreen(
+          key: ValueKey('catalog-data-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'attributes':
+        return AttributesScreen(
+          key: ValueKey('attributes-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'storeContent':
+      case 'placements':
+        return StoreContentScreen(
+          key: ValueKey('store-content-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'sellerStores':
+        return SellerStoresScreen(session: session);
+      case 'sellerRequests':
+        return SellerRequestsScreen(session: session);
+      case 'promotions':
+        return PromotionsScreen(
+          key: ValueKey('promotions-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'reviews':
+        return ReviewsScreen(
+          key: ValueKey('reviews-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'inventory':
+        return InventoryScreen(
+          key: ValueKey('inventory-${session.sellerStoreId}'),
+          session: session,
+        );
+      case 'settings':
+        return SettingsScreen(
+          key: ValueKey('settings-${session.sellerStoreId}'),
+          session: session,
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _openNavLink(AdminNavLink link) {
+    final mobileKey = link.mobile;
+    if (mobileKey == null) {
+      _showWebOnly(link);
+      return;
+    }
+    final tab = _tabIndexForKey(mobileKey);
+    if (tab != null) {
+      _scaffoldKey.currentState?.closeDrawer();
+      setState(() {
+        _navSection = null;
+        _navTrail = const <AdminNavLink>[];
+      });
+      _selectTab(tab);
+      return;
+    }
+    final screen = _pushedScreenForKey(mobileKey);
+    if (screen == null) {
+      _showWebOnly(link);
+      return;
+    }
+    _scaffoldKey.currentState?.closeDrawer();
+    setState(() {
+      _navSection = null;
+      _navTrail = const <AdminNavLink>[];
+    });
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
+  void _showWebOnly(AdminNavLink link) {
+    _scaffoldKey.currentState?.closeDrawer();
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('${link.label} is on the web admin'),
+        content: Text(
+          'This section is not available in the mobile app yet. '
+          'Open it in the web admin${link.web != null ? ' at ${link.web}' : ''}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _navBack() {
+    setState(() {
+      if (_navTrail.isNotEmpty) {
+        _navTrail = _navTrail.sublist(0, _navTrail.length - 1);
+      } else {
+        _navSection = null;
+      }
+    });
+  }
+
+  Widget _navLinkTile(AdminNavLink link) {
+    final hasChildren = link.children.isNotEmpty;
+    final webOnly = !hasChildren && link.mobile == null;
+    return ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      leading: Icon(adminNavIcon(link.icon)),
+      title: Text(link.label),
+      subtitle: hasChildren
+          ? Text(
+              '${link.children.length} '
+              '${link.children.length == 1 ? 'item' : 'items'}',
+            )
+          : webOnly
+          ? const Text('Web admin only')
+          : null,
+      trailing: Icon(
+        hasChildren
+            ? Icons.chevron_right_rounded
+            : webOnly
+            ? Icons.open_in_new_rounded
+            : Icons.arrow_forward_rounded,
+        size: 18,
+      ),
+      onTap: () {
+        if (hasChildren) {
+          setState(() => _navTrail = [..._navTrail, link]);
+        } else {
+          _openNavLink(link);
+        }
+      },
+    );
+  }
+
+  Widget _navDrawer() {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final user = widget.session.user;
-    final isAdmin = user?.role == 'admin';
+    final sections = _visibleNavSections();
+    final atRoot = _navSection == null;
+    final links = atRoot
+        ? const <AdminNavLink>[]
+        : _navTrail.isNotEmpty
+        ? _navTrail.last.children
+        : _navSection!.links;
+    final title = atRoot
+        ? 'Admin menu'
+        : _navTrail.isNotEmpty
+        ? _navTrail.last.label
+        : _navSection!.title;
+    final breadcrumbs = atRoot
+        ? (user?.email ?? 'Novaorizon')
+        : [_navSection!.title, ..._navTrail.map((link) => link.label)]
+              .join(' › ');
     return Drawer(
-      width: screenWidth < 440 ? screenWidth * 0.84 : 360,
+      width: screenWidth < 440 ? screenWidth * 0.88 : 380,
       elevation: 8,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(
@@ -639,34 +931,43 @@ class _BusinessShellState extends State<BusinessShell> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 16, 20),
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 18),
               child: Row(
                 children: [
-                  CircleAvatar(
-                    radius: 23,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .primaryContainer,
-                    child: Icon(
-                      isAdmin
-                          ? Icons.admin_panel_settings_rounded
-                          : Icons.storefront_rounded,
-                      color: Theme.of(context).colorScheme.primary,
+                  if (atRoot)
+                    CircleAvatar(
+                      radius: 23,
+                      backgroundColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
+                      child: Icon(
+                        user?.role == 'admin'
+                            ? Icons.admin_panel_settings_rounded
+                            : Icons.storefront_rounded,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    )
+                  else
+                    IconButton(
+                      tooltip: 'Back',
+                      onPressed: _navBack,
+                      icon: const Icon(Icons.arrow_back_rounded),
                     ),
-                  ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Workspace menu',
-                          style: Theme.of(context).textTheme.titleSmall
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(fontWeight: FontWeight.w800),
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          user?.email ?? 'Novaorizon',
+                          breadcrumbs,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -685,28 +986,38 @@ class _BusinessShellState extends State<BusinessShell> {
             const Divider(height: 1),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
                 children: [
-                  for (final section in sections) ...[
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-                      child: Text(
-                        section.$1.toUpperCase(),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.1,
+                  if (atRoot)
+                    for (final section in sections)
+                      ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
                         ),
-                      ),
-                    ),
-                    for (final index in section.$2)
-                      _MenuDestinationTile(
-                        destination: destinations[index],
-                        selected: _selectedIndex == index,
-                        onTap: () {
-                          _scaffoldKey.currentState?.closeDrawer();
-                          _selectTab(index);
-                        },
+                        leading: Icon(adminNavIcon(section.icon)),
+                        title: Text(
+                          section.title,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          '${section.links.length} '
+                          '${section.links.length == 1 ? 'section' : 'sections'}',
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                        ),
+                        onTap: () => setState(() {
+                          _navSection = section;
+                          _navTrail = const <AdminNavLink>[];
+                        }),
+                      )
+                  else ...[
+                    for (final link in links) _navLinkTile(link),
+                    if (links.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('Nothing here yet.'),
                       ),
                   ],
                 ],
@@ -928,47 +1239,6 @@ class _FloatingNavigationItem extends StatelessWidget {
 IconData _iconData(Widget icon) {
   if (icon is Icon) return icon.icon ?? Icons.circle_outlined;
   return Icons.circle_outlined;
-}
-
-class _MenuDestinationTile extends StatelessWidget {
-  const _MenuDestinationTile({
-    required this.destination,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final NavigationDestination destination;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: ListTile(
-        selected: selected,
-        selectedColor: colors.primary,
-        selectedTileColor: colors.primaryContainer.withValues(alpha: 0.7),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        leading: Icon(
-          _iconData(
-            selected
-                ? destination.selectedIcon ?? destination.icon
-                : destination.icon,
-          ),
-        ),
-        title: Text(
-          destination.label,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-          ),
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-        onTap: onTap,
-      ),
-    );
-  }
 }
 
 class _AccountScreen extends StatelessWidget {

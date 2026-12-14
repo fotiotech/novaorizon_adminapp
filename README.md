@@ -93,3 +93,22 @@ Current screens:
   requests, and store approvals.
 - **Store content** â€” seller storefront collections, promotions and blocks.
 - **Account** â€” profile, workspace/store creation and signing out.
+
+## 2026-12-14 — drill-down navigation + parity updates
+
+- The drawer now mirrors the web admin sidebar. Both surfaces render from the
+  shared manifest shared/admin-navigation.json (generated into
+  dminapp/lib/navigation/admin_nav_generated.dart and
+  dmin/src/components/ui/menu-config.generated.ts by
+  
+ode scripts/generate-admin-nav.mjs): same section titles, order, nested
+  drill-down, role gating and web routes.
+- Web-only destinations remain visible and show a "web admin only" notice with
+  the matching web route instead of a dead end.
+- New screens: **Finance** (stats + transactions), **Invoices** (list, filters,
+  status changes), **Messages** (contact-message inbox with statuses), **Payment
+  settings** (safe subset: COD, bank transfer, currency, default method, test
+  mode — card/mobile-money secrets stay in the web admin), and **Analytics**
+  (sales/customer/inventory tabs).
+- Manual browser parity notes: POS, navigation menus, card/mobile-money provider
+  keys and integration secrets remain web-only.
