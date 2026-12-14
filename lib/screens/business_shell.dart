@@ -10,6 +10,15 @@ import '../navigation/admin_nav_generated.dart';
 import '../navigation/admin_nav_icons.dart';
 import 'seller_orders_screen.dart';
 import 'seller_onboarding_screen.dart';
+import 'advertising_screen.dart';
+import 'audit_logs_screen.dart';
+import 'customer_segments_screen.dart';
+import 'expenses_screen.dart';
+import 'menus_screen.dart';
+import 'meta_tags_screen.dart';
+import 'pos_screen.dart';
+import 'secrets_screen.dart';
+import 'seller_shipping_screen.dart';
 import 'cms_hero_screen.dart';
 import 'cms_pages_screen.dart';
 import 'cms_seo_screen.dart';
@@ -715,6 +724,7 @@ class _BusinessShellState extends State<BusinessShell> {
         'campaigns': 15,
         'catalogData': 16,
         'attributes': 17,
+        'notifications': 11,
         'settings': 18,
       };
       return map[key];
@@ -764,6 +774,29 @@ class _BusinessShellState extends State<BusinessShell> {
         return CmsSeoScreen(session: session);
       case 'cmsPages':
         return CmsPagesScreen(session: session);
+      case 'sellerShipping':
+        return SellerShippingScreen(session: session);
+      case 'segments':
+        return CustomerSegmentsScreen(session: session);
+      case 'expenses':
+        return ExpensesScreen(session: session);
+      case 'advertising':
+        return AdvertisingScreen(session: session);
+      case 'menus':
+        return MenusScreen(session: session);
+      case 'metaTags':
+        return MetaTagsScreen(session: session);
+      case 'pos':
+        return PosScreen(session: session);
+      case 'auditLogs':
+        return AuditLogsScreen(session: session);
+      case 'secrets':
+        return SecretsScreen(session: session);
+      case 'notifications':
+        return NotificationsScreen(
+          key: ValueKey('notifications-${session.sellerStoreId}'),
+          session: session,
+        );
       case 'customers':
         return CustomersScreen(
           key: ValueKey('customers-${session.sellerStoreId}'),

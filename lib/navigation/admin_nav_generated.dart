@@ -1,4 +1,4 @@
-// AUTO-GENERATED — do not edit by hand.
+// AUTO-GENERATED â€” do not edit by hand.
 // Source: shared/admin-navigation.json
 // Regenerate: node scripts/generate-admin-nav.mjs
 
@@ -52,6 +52,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Shipping details",
         icon: "shipping",
         web: "/seller/shipping",
+        mobile: "sellerShipping",
         roles: <String>["admin","seller"],
       ),
       AdminNavLink(
@@ -187,6 +188,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Segments",
         icon: "segments",
         web: "/customers/segments",
+        mobile: "segments",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -380,6 +382,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Expenses",
         icon: "payments",
         web: "/payment/expenses",
+        mobile: "expenses",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -427,6 +430,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Advertising",
         icon: "ads",
         web: "/marketing/ads",
+        mobile: "advertising",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -474,6 +478,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Navigation",
         icon: "menu",
         web: "/channels/store/content/navigation",
+        mobile: "menus",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -482,14 +487,6 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         icon: "hero",
         web: "/channels/store/content/hero",
         mobile: "cmsHero",
-        roles: <String>["admin"],
-      ),
-      AdminNavLink(
-        id: "placements",
-        label: "Placements",
-        icon: "placements",
-        web: "/channels/store/content/placements",
-        mobile: "placements",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -521,6 +518,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Meta tags",
         icon: "seo",
         web: "/channels/store/content/meta-tags",
+        mobile: "metaTags",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -536,6 +534,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "POS",
         icon: "pos",
         web: "/channels/pos",
+        mobile: "pos",
         roles: <String>["admin"],
       ),
     ],
@@ -551,6 +550,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Audit logs",
         icon: "audit",
         web: "/reports/audit-logs",
+        mobile: "auditLogs",
         roles: <String>["admin"],
       ),
     ],
@@ -574,6 +574,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Secrets",
         icon: "secrets",
         web: "/settings/secrets",
+        mobile: "secrets",
         roles: <String>["admin"],
       ),
       AdminNavLink(
@@ -581,6 +582,7 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "Notifications",
         icon: "notifications",
         web: "/settings/notifications",
+        mobile: "notifications",
         roles: <String>["admin"],
       ),
     ],

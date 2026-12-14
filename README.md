@@ -94,21 +94,29 @@ Current screens:
 - **Store content** â€” seller storefront collections, promotions and blocks.
 - **Account** â€” profile, workspace/store creation and signing out.
 
-## 2026-12-14 — drill-down navigation + parity updates
 
-- The drawer now mirrors the web admin sidebar. Both surfaces render from the
-  shared manifest shared/admin-navigation.json (generated into
-  dminapp/lib/navigation/admin_nav_generated.dart and
-  dmin/src/components/ui/menu-config.generated.ts by
-  
-ode scripts/generate-admin-nav.mjs): same section titles, order, nested
-  drill-down, role gating and web routes.
-- Web-only destinations remain visible and show a "web admin only" notice with
-  the matching web route instead of a dead end.
-- New screens: **Finance** (stats + transactions), **Invoices** (list, filters,
-  status changes), **Messages** (contact-message inbox with statuses), **Payment
-  settings** (safe subset: COD, bank transfer, currency, default method, test
-  mode — card/mobile-money secrets stay in the web admin), and **Analytics**
-  (sales/customer/inventory tabs).
-- Manual browser parity notes: POS, navigation menus, card/mobile-money provider
-  keys and integration secrets remain web-only.
+## 2026-12-14 - drill-down navigation, parity, and web-only route coverage
+
+- The drawer mirrors the web admin sidebar. Both surfaces render from the shared
+  manifest `shared/admin-navigation.json` (generated into
+  `adminapp/lib/navigation/admin_nav_generated.dart` and
+  `admin/src/components/ui/menu-config.generated.ts` by
+  `node scripts/generate-admin-nav.mjs`): same section titles, order, nested
+  drill-down, role gating and web routes. Web-only destinations open the mobile
+  counterpart or a "web admin only" notice when no mobile backend exists.
+- Routes shared by admin and seller are single-sourced: the seller-only web
+  route duplicates (`/seller/catalog`, `/seller/orders`, `/seller/storefront`,
+  `/seller`) were removed and the proxy keeps compatibility redirects to the
+  canonical shared routes (`/catalog/products`, `/orders/orders`,
+  `/dashboard/overview`, `/channels/store/content/placements`). The navigation
+  manifest contains no duplicate web path.
+- Every web admin route now has a mobile implementation except **Chat**
+  (Firestore/Firebase is not configured in this repo and the mobile app has no
+  Firebase SDK/credentials; the web chat page is equally non-operational).
+- Web-only routes now implemented on mobile: seller shipping settings and store
+  carriers, customer segments, expenses, Facebook advertising, storefront
+  navigation menus, meta tags, POS (in-person sales), audit logs, integration
+  secrets, and admin notifications (reusing the existing inbox screen).
+- Seller onboarding (Account -> Store -> Payment) upgrades a customer account to
+  seller; the account screen links to it. EN/FR message bundles from
+  `shared/i18n/*.json` are generated for this and future screens.
