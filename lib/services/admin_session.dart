@@ -206,6 +206,9 @@ class AdminSession extends ChangeNotifier {
     final nextUser = AdminUser.fromJson(Map<String, dynamic>.from(data));
     user = nextUser;
     api.setAudience('admin');
+    if (nextUser.language.isNotEmpty) {
+      storage.writeLanguage(nextUser.language).ignore();
+    }
   }
 
   Future<void> _clearLocalSession() async {

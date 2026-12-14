@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
 import '../services/admin_session.dart';
 import 'forgot_password_screen.dart';
 
@@ -20,6 +21,23 @@ class _LoginScreenState extends State<LoginScreen> {
   final _businessNameController = TextEditingController();
   bool _hidePassword = true;
   bool _isSigningUp = false;
+  String _locale = 'en';
+
+  String _tr(String key) => tr(_locale, key);
+
+  @override
+  void initState() {
+    super.initState();
+    final sessionLanguage = widget.session.user?.language;
+    if (sessionLanguage != null && sessionLanguage.isNotEmpty) {
+      _locale = normalizeLocale(sessionLanguage);
+      return;
+    }
+    widget.session.storage.readLanguage().then((value) {
+      if (!mounted) return;
+      setState(() => _locale = normalizeLocale(value));
+    });
+  }
 
   @override
   void dispose() {
@@ -64,7 +82,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 32),
+            padding: const EdgeInsets.fromLTRB(12, 32, 12, 32),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 430),
               child: Form(
@@ -101,8 +119,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 6),
                       Text(
                         _isSigningUp
-                            ? 'Seller workspace'
-                            : 'Business workspace',
+                            ? _tr('auth.sellerWorkspace')
+                            : _tr('auth.businessWorkspace'),
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyLarge
                             ?.copyWith(color: Colors.blueGrey.shade600),
@@ -110,16 +128,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 36),
                       Text(
                         _isSigningUp
-                            ? 'Create your seller account'
-                            : 'Welcome back',
+                            ? _tr('auth.createSellerAccount')
+                            : _tr('auth.welcomeBack'),
                         style: Theme.of(context).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         _isSigningUp
-                            ? 'Create your account and first store. You can finish your store setup after signing in.'
-                            : 'Sign in to continue. Your account role controls which business tools are available.',
+                            ? _tr('auth.signUpHint')
+                            : _tr('auth.signInHint'),
                         style: TextStyle(color: Colors.blueGrey.shade600),
                       ),
                       const SizedBox(height: 24),
@@ -129,9 +147,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           autofillHints: const [AutofillHints.name],
-                          decoration: const InputDecoration(
-                            labelText: 'Full name',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
+                          decoration: InputDecoration(
+                            labelText: _tr('auth.fullName'),
+                            prefixIcon: const Icon(Icons.person_outline_rounded),
                           ),
                           validator: (value) {
                             final parts = (value ?? '')
@@ -139,7 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 .split(RegExp(r'\s+'))
                                 .where((part) => part.isNotEmpty);
                             if (parts.length < 2) {
-                              return 'Enter your first and last name';
+                              return _tr('auth.enterName');
                             }
                             return null;
                           },
@@ -155,14 +173,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           AutofillHints.email,
                         ],
                         autocorrect: false,
-                        decoration: const InputDecoration(
-                          labelText: 'Email address',
-                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                        decoration: InputDecoration(
+                          labelText: _tr('auth.emailAddress'),
+                          prefixIcon: const Icon(Icons.mail_outline_rounded),
                         ),
                         validator: (value) {
                           final email = value?.trim() ?? '';
                           if (email.isEmpty || !email.contains('@')) {
-                            return 'Enter a valid email address';
+                            return _tr('auth.enterEmail');
                           }
                           return null;
                         },
@@ -174,12 +192,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           textCapitalization: TextCapitalization.words,
                           textInputAction: TextInputAction.next,
                           autofillHints: const [AutofillHints.organizationName],
-                          decoration: const InputDecoration(
-                            labelText: 'Store name',
-                            prefixIcon: Icon(Icons.storefront_outlined),
+                          decoration: InputDecoration(
+                            labelText: _tr('auth.storeName'),
+                            prefixIcon: const Icon(Icons.storefront_outlined),
                           ),
                           validator: (value) => (value?.trim().length ?? 0) < 2
-                              ? 'Enter a store name'
+                              ? _tr('auth.enterStoreName')
                               : null,
                         ),
                         const SizedBox(height: 14),
@@ -191,12 +209,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         autofillHints: const [AutofillHints.password],
                         onFieldSubmitted: (_) => _submit(),
                         decoration: InputDecoration(
-                          labelText: 'Password',
+                          labelText: _tr('auth.password'),
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
                           suffixIcon: IconButton(
                             tooltip: _hidePassword
-                                ? 'Show password'
-                                : 'Hide password',
+                                ? _tr('auth.showPassword')
+                                : _tr('auth.hidePassword'),
                             onPressed: () =>
                                 setState(() => _hidePassword = !_hidePassword),
                             icon: Icon(
@@ -208,22 +226,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         validator: (value) {
                           if (value == null || value.isEmpty) {
-                            return 'Enter your password';
+                            return _tr('auth.enterPassword');
                           }
                           if (_isSigningUp && value.length < 8) {
-                            return 'Use at least 8 characters';
+                            return _tr('auth.passwordMin');
                           }
                           if (_isSigningUp &&
                               !RegExp(r'[A-Za-z]').hasMatch(value)) {
-                            return 'Include at least one letter';
+                            return _tr('auth.passwordLetter');
                           }
                           if (_isSigningUp &&
                               !RegExp(r'[0-9]').hasMatch(value)) {
-                            return 'Include at least one number';
+                            return _tr('auth.passwordNumber');
                           }
                           if (_isSigningUp &&
                               !RegExp(r'[^A-Za-z0-9]').hasMatch(value)) {
-                            return 'Include at least one special character';
+                            return _tr('auth.passwordSpecial');
                           }
                           return null;
                         },
@@ -235,7 +253,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             onPressed: session.busy
                                 ? null
                                 : _openForgotPassword,
-                            child: const Text('Forgot password?'),
+                            child: Text(_tr('auth.forgotPassword')),
                           ),
                         ),
                       ],
@@ -282,8 +300,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                 )
                               : Text(
                                   _isSigningUp
-                                      ? 'Create seller account'
-                                      : 'Sign in',
+                                      ? _tr('auth.signUp')
+                                      : _tr('auth.signIn'),
                                 ),
                         ),
                       ),
@@ -297,13 +315,13 @@ class _LoginScreenState extends State<LoginScreen> {
                               },
                         child: Text(
                           _isSigningUp
-                              ? 'Already have an account? Sign in'
-                              : 'New seller? Create an account',
+                              ? _tr('auth.haveAccount')
+                              : _tr('auth.noAccount'),
                         ),
                       ),
                       if (!_isSigningUp)
                         Text(
-                          'Your account role controls which business tools are available.',
+                          _tr('auth.signInHint'),
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(color: Colors.blueGrey.shade500),

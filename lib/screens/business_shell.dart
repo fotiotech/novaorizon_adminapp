@@ -17,6 +17,7 @@ import 'expenses_screen.dart';
 import 'menus_screen.dart';
 import 'meta_tags_screen.dart';
 import 'pos_screen.dart';
+import 'profile_screen.dart';
 import 'secrets_screen.dart';
 import 'seller_shipping_screen.dart';
 import 'cms_hero_screen.dart';
@@ -153,6 +154,22 @@ class _BusinessShellState extends State<BusinessShell> {
     await widget.session.selectSellerStore(
       workspaceId == _platformWorkspace ? null : workspaceId,
     );
+    await _loadSellerContext();
+  }
+
+  String get _navLocale => normalizeLocale(widget.session.user?.language);
+
+  String _navTr(String key, String fallback) =>
+      tr(_navLocale, key, fallback: fallback);
+
+  Future<void> _openProfile() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfileScreen(session: widget.session),
+      ),
+    );
+    if (!mounted) return;
+    await widget.session.refreshUser();
     await _loadSellerContext();
   }
 
@@ -613,17 +630,26 @@ class _BusinessShellState extends State<BusinessShell> {
             ),
           Padding(
             padding: const EdgeInsets.only(right: 18),
-            child: CircleAvatar(
-              radius: 18,
-              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-              child: Text(
-                ((user?.name?.isNotEmpty ?? false)
-                        ? user!.name![0]
-                        : user?.email[0] ?? 'N')
-                    .toUpperCase(),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.primary,
-                  fontWeight: FontWeight.w700,
+            child: Tooltip(
+              message: _navTr('profile.title', 'Profile'),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _openProfile,
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Theme.of(
+                    context,
+                  ).colorScheme.primaryContainer,
+                  child: Text(
+                    ((user?.name?.isNotEmpty ?? false)
+                            ? user!.name![0]
+                            : user?.email[0] ?? 'N')
+                        .toUpperCase(),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -938,17 +964,15 @@ class _BusinessShellState extends State<BusinessShell> {
   Widget _navLinkTile(AdminNavLink link) {
     final hasChildren = link.children.isNotEmpty;
     final webOnly = !hasChildren && link.mobile == null;
+    final label = _navTr('nav.link.${link.id}', link.label);
     return ListTile(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       leading: Icon(adminNavIcon(link.icon)),
-      title: Text(link.label),
+      title: Text(label),
       subtitle: hasChildren
-          ? Text(
-              '${link.children.length} '
-              '${link.children.length == 1 ? 'item' : 'items'}',
-            )
+          ? Text('${link.children.length}')
           : webOnly
-          ? const Text('Web admin only')
+          ? Text(_navTr('nav.webAdminOnly', 'Web admin only'))
           : null,
       trailing: Icon(
         hasChildren
@@ -979,14 +1003,16 @@ class _BusinessShellState extends State<BusinessShell> {
         ? _navTrail.last.children
         : _navSection!.links;
     final title = atRoot
-        ? 'Admin menu'
+        ? _navTr('nav.adminMenu', 'Admin menu')
         : _navTrail.isNotEmpty
-        ? _navTrail.last.label
-        : _navSection!.title;
+        ? _navTr('nav.link.${_navTrail.last.id}', _navTrail.last.label)
+        : _navTr('nav.${_navSection!.id}', _navSection!.title);
     final breadcrumbs = atRoot
         ? (user?.email ?? 'Novaorizon')
-        : [_navSection!.title, ..._navTrail.map((link) => link.label)]
-              .join(' › ');
+        : [
+            _navTr('nav.${_navSection!.id}', _navSection!.title),
+            ..._navTrail.map((link) => _navTr('nav.link.${link.id}', link.label)),
+          ].join(' › ');
     return Drawer(
       width: screenWidth < 440 ? screenWidth * 0.88 : 380,
       elevation: 8,
@@ -1016,7 +1042,7 @@ class _BusinessShellState extends State<BusinessShell> {
                     )
                   else
                     IconButton(
-                      tooltip: 'Back',
+                      tooltip: _navTr('common.back', 'Back'),
                       onPressed: _navBack,
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
@@ -1043,7 +1069,7 @@ class _BusinessShellState extends State<BusinessShell> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Close menu',
+                    tooltip: _navTr('common.close', 'Close'),
                     onPressed: () => _scaffoldKey.currentState?.closeDrawer(),
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -1063,12 +1089,12 @@ class _BusinessShellState extends State<BusinessShell> {
                         ),
                         leading: Icon(adminNavIcon(section.icon)),
                         title: Text(
-                          section.title,
+                          _navTr('nav.${section.id}', section.title),
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                         subtitle: Text(
                           '${section.links.length} '
-                          '${section.links.length == 1 ? 'section' : 'sections'}',
+                          '${_navTr('nav.sectionsCount', 'sections')}',
                         ),
                         trailing: const Icon(
                           Icons.chevron_right_rounded,
@@ -1359,7 +1385,7 @@ class _AccountScreen extends StatelessWidget {
               Text(
                 seller?['businessName']?.toString() ??
                     user?.name ??
-                    'Account',
+                    tr(locale, 'profile.account'),
                 style: Theme.of(
                   context,
                 ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -1387,6 +1413,31 @@ class _AccountScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Material(
+          color: colors.surfaceContainerHighest.withValues(alpha: 0.3),
+          borderRadius: BorderRadius.circular(16),
+          child: ListTile(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            leading: Icon(Icons.person_outline_rounded, color: colors.primary),
+            title: Text(
+              tr(locale, 'profile.title'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(tr(locale, 'profile.subtitle')),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProfileScreen(session: session),
+                ),
+              );
+              await session.refreshUser();
+            },
           ),
         ),
         if (!isAdmin && (status.isNotEmpty || needsOnboarding)) ...[
@@ -1480,9 +1531,20 @@ class _AccountScreen extends StatelessWidget {
               children: [
                 Icon(Icons.verified_user_outlined, color: colors.primary),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text(
-                    'Administrator access - platform-wide business management.',
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tr(locale, 'profile.adminAccess'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        tr(locale, 'profile.adminAccessHint'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -1524,7 +1586,7 @@ class _AccountScreen extends StatelessWidget {
         TextButton.icon(
           onPressed: session.signOut,
           icon: const Icon(Icons.logout_rounded),
-          label: Text(tr(locale, 'common.cancel').isEmpty ? 'Sign out' : 'Sign out'),
+          label: Text(tr(locale, 'common.signOut')),
           style: TextButton.styleFrom(
             foregroundColor: colors.error,
             padding: const EdgeInsets.symmetric(vertical: 14),

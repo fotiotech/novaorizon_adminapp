@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
-import '../widgets/admin_widgets.dart';
 
 /// Requests a password-reset email for a business account
 /// (`POST /api/auth/forgot-password`, admin audience).
@@ -22,7 +22,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _sent = false;
   String? _error;
   String _sentEmail = '';
-  String _sentMessage = '';
+  String _locale = 'en';
+
+  String _tr(String key) => tr(_locale, key);
+
+  @override
+  void initState() {
+    super.initState();
+    final sessionLanguage = widget.session.user?.language;
+    if (sessionLanguage != null && sessionLanguage.isNotEmpty) {
+      _locale = normalizeLocale(sessionLanguage);
+      return;
+    }
+    widget.session.storage.readLanguage().then((value) {
+      if (!mounted) return;
+      setState(() => _locale = normalizeLocale(value));
+    });
+  }
 
   @override
   void dispose() {
@@ -39,21 +55,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _error = null;
     });
     try {
-      final response = asJsonMap(
-        await widget.session.api.post(
-          '/api/auth/forgot-password',
-          body: {'email': email, 'audience': 'admin'},
-        ),
+      await widget.session.api.post(
+        '/api/auth/forgot-password',
+        body: {'email': email, 'audience': 'admin'},
       );
       if (!mounted) return;
-      final message = response['message']?.toString().trim() ?? '';
       setState(() {
         _submitting = false;
         _sent = true;
         _sentEmail = email;
-        _sentMessage = message.isEmpty
-            ? 'If that account exists, a reset link has been sent!'
-            : message;
       });
     } on ApiException catch (exception) {
       if (mounted) {
@@ -67,8 +77,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         setState(() {
           _submitting = false;
           _error =
-              'Could not send the reset email. Check your connection and try '
-              'again.';
+              _tr('auth.resetError');
         });
       }
     }
@@ -84,11 +93,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Reset password')),
+      appBar: AppBar(title: Text(_tr('auth.resetPassword'))),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+            padding: const EdgeInsets.fromLTRB(12, 24, 12, 32),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 430),
               child: _sent ? _successView(context) : _formView(context),
@@ -121,14 +130,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         ),
         const SizedBox(height: 22),
         Text(
-          'Check your email',
+          _tr('auth.checkEmail'),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleLarge
               ?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 8),
         Text(
-          _sentMessage,
+          _tr('auth.resetSent'),
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.blueGrey.shade600, height: 1.35),
         ),
@@ -141,7 +150,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              'Reset link requested for $_sentEmail',
+              '${_tr('auth.resetRequestedFor')} $_sentEmail',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: colors.primary,
@@ -156,13 +165,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: FilledButton.icon(
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.arrow_back_rounded),
-            label: const Text('Back to sign in'),
+            label: Text(_tr('auth.backToSignIn')),
           ),
         ),
         const SizedBox(height: 8),
         TextButton(
           onPressed: _useAnotherEmail,
-          child: const Text('Use another email'),
+          child: Text(_tr('auth.useAnotherEmail')),
         ),
       ],
     );
@@ -192,15 +201,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ),
           const SizedBox(height: 22),
           Text(
-            'Forgot password?',
+            _tr('auth.forgotPassword'),
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleLarge
                 ?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
           Text(
-            'Enter the email address for your Novaorizon business account. '
-            'We will send a reset link for admin, seller and support accounts.',
+            _tr('auth.forgotBody'),
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.blueGrey.shade600, height: 1.35),
           ),
@@ -213,14 +221,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             enabled: !_submitting,
             autofillHints: const [AutofillHints.email],
             onFieldSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(
-              labelText: 'Email address',
-              prefixIcon: Icon(Icons.mail_outline_rounded),
+            decoration: InputDecoration(
+              labelText: _tr('auth.emailAddress'),
+              prefixIcon: const Icon(Icons.mail_outline_rounded),
             ),
             validator: (value) {
               final email = value?.trim() ?? '';
               if (email.isEmpty || !email.contains('@')) {
-                return 'Enter a valid email address';
+                return _tr('auth.enterEmail');
               }
               return null;
             },
@@ -262,13 +270,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       dimension: 21,
                       child: CircularProgressIndicator(strokeWidth: 2.2),
                     )
-                  : const Text('Send reset link'),
+                  : Text(_tr('auth.sendResetLink')),
             ),
           ),
           const SizedBox(height: 8),
           TextButton(
             onPressed: _submitting ? null : () => Navigator.of(context).pop(),
-            child: const Text('Back to sign in'),
+            child: Text(_tr('auth.backToSignIn')),
           ),
         ],
       ),

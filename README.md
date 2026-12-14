@@ -120,3 +120,15 @@ Current screens:
 - Seller onboarding (Account -> Store -> Payment) upgrades a customer account to
   seller; the account screen links to it. EN/FR message bundles from
   `shared/i18n/*.json` are generated for this and future screens.
+## 2026-12-14 - profile access + translation continuation
+
+- **Profile is now reachable on mobile**: tap the avatar in the app bar (or the
+  Profile card on the Account tab). The profile screen covers edit name/phone,
+  interface language (EN/FR, persisted on the profile and in secure storage),
+  change password, saved addresses (add/delete), payment methods (Mobile Money /
+  PayPal, add/delete), support contact and sign out.
+- **Translation continued**: the shared EN/FR bundles grew to 247 keys and now
+  cover the profile, account, login/sign-up, forgot-password and the drill-down
+  drawer (section titles, link labels, back/close tooltips, web-only notice).
+  The last chosen language is stored locally so the signed-out auth screens open
+  in it.

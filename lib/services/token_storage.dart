@@ -4,12 +4,18 @@ class TokenStorage {
   static const _tokenKey = 'novaorizon.admin.auth.token';
   static const _workspaceKey = 'novaorizon.admin.auth.workspace';
   static const _sellerStoreKey = 'novaorizon.admin.seller.store';
+  static const _languageKey = 'novaorizon.admin.language';
   static const _storage = FlutterSecureStorage();
 
   Future<String?> read() => _storage.read(key: _tokenKey);
 
   Future<void> write(String token) =>
       _storage.write(key: _tokenKey, value: token);
+
+  Future<String?> readLanguage() => _storage.read(key: _languageKey);
+
+  Future<void> writeLanguage(String locale) =>
+      _storage.write(key: _languageKey, value: locale);
 
   Future<String?> readSellerStoreId() => _storage.read(key: _sellerStoreKey);
 

@@ -184,6 +184,7 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
           'preferences': {'language': next},
         },
       );
+      await widget.session.storage.writeLanguage(next);
     } catch (_) {
       // Non-fatal: the onboarding screen still uses the chosen language.
     }
