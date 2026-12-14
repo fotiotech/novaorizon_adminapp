@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -184,7 +186,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Expenses')),
+      appBar: AppBar(title: Text(t('screen.expenses'))),
       body: _buildBody(context),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -158,7 +160,7 @@ class _AdvertisingScreenState extends State<AdvertisingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Advertising')),
+      appBar: AppBar(title: Text(t('screen.advertising'))),
       body: _buildBody(context),
     );
   }

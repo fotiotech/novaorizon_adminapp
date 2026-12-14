@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -138,7 +140,7 @@ class _CustomerSegmentsScreenState extends State<CustomerSegmentsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Customer segments')),
+      appBar: AppBar(title: Text(t('screen.customerSegments'))),
       body: _buildBody(context),
     );
   }

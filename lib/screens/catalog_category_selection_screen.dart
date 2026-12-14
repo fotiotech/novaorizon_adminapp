@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -246,7 +248,7 @@ class _CatalogCategorySelectionScreenState
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Select category')),
+      appBar: AppBar(title: Text(t('screen.selectCategory'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null

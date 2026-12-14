@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../i18n/i18n.dart';
 import '../models/admin_user.dart';
 import 'api_client.dart';
 import 'token_storage.dart';
@@ -206,6 +207,7 @@ class AdminSession extends ChangeNotifier {
     final nextUser = AdminUser.fromJson(Map<String, dynamic>.from(data));
     user = nextUser;
     api.setAudience('admin');
+    currentAdminLocale = normalizeLocale(nextUser.language);
     if (nextUser.language.isNotEmpty) {
       storage.writeLanguage(nextUser.language).ignore();
     }

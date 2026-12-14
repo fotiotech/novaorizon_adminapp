@@ -17,6 +17,7 @@ import 'expenses_screen.dart';
 import 'menus_screen.dart';
 import 'meta_tags_screen.dart';
 import 'pos_screen.dart';
+import 'product_translations_screen.dart';
 import 'profile_screen.dart';
 import 'secrets_screen.dart';
 import 'seller_shipping_screen.dart';
@@ -368,154 +369,154 @@ class _BusinessShellState extends State<BusinessShell> {
           ];
 
     final destinations = isAdmin
-        ? const [
+        ? <NavigationDestination>[
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
+              label: _navTr('shell.home', 'Home'),
             ),
             NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long_rounded),
-              label: 'Orders',
+              label: _navTr('shell.orders', 'Orders'),
             ),
             NavigationDestination(
               icon: Icon(Icons.inventory_2_outlined),
               selectedIcon: Icon(Icons.inventory_2_rounded),
-              label: 'Products',
+              label: _navTr('shell.products', 'Products'),
             ),
             NavigationDestination(
               icon: Icon(Icons.storefront_outlined),
               selectedIcon: Icon(Icons.storefront_rounded),
-              label: 'Stores',
+              label: _navTr('shell.stores', 'Stores'),
             ),
             NavigationDestination(
               icon: Icon(Icons.sell_outlined),
               selectedIcon: Icon(Icons.sell_rounded),
-              label: 'Requests',
+              label: _navTr('shell.requests', 'Requests'),
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
-              label: 'Account',
+              label: _navTr('shell.account', 'Account'),
             ),
             NavigationDestination(
               icon: Icon(Icons.view_carousel_outlined),
               selectedIcon: Icon(Icons.view_carousel_rounded),
-              label: 'Store content',
+              label: _navTr('shell.storeContent', 'Store content'),
             ),
             NavigationDestination(
               icon: Icon(Icons.warehouse_outlined),
               selectedIcon: Icon(Icons.warehouse_rounded),
-              label: 'Inventory',
+              label: _navTr('shell.inventory', 'Inventory'),
             ),
             NavigationDestination(
               icon: Icon(Icons.people_outline_rounded),
               selectedIcon: Icon(Icons.people_rounded),
-              label: 'Customers',
+              label: _navTr('shell.customers', 'Customers'),
             ),
             NavigationDestination(
               icon: Icon(Icons.percent_outlined),
               selectedIcon: Icon(Icons.percent_rounded),
-              label: 'Promotions',
+              label: _navTr('shell.promotions', 'Promotions'),
             ),
             NavigationDestination(
               icon: Icon(Icons.rate_review_outlined),
               selectedIcon: Icon(Icons.rate_review_rounded),
-              label: 'Reviews',
+              label: _navTr('shell.reviews', 'Reviews'),
             ),
             NavigationDestination(
               icon: Icon(Icons.notifications_none_rounded),
               selectedIcon: Icon(Icons.notifications_rounded),
-              label: 'Notifications',
+              label: _navTr('shell.notifications', 'Notifications'),
             ),
             NavigationDestination(
               icon: Icon(Icons.manage_accounts_outlined),
               selectedIcon: Icon(Icons.manage_accounts_rounded),
-              label: 'Users',
+              label: _navTr('shell.users', 'Users'),
             ),
             NavigationDestination(
               icon: Icon(Icons.local_shipping_outlined),
               selectedIcon: Icon(Icons.local_shipping_rounded),
-              label: 'Shipping',
+              label: _navTr('shell.shipping', 'Shipping'),
             ),
             NavigationDestination(
               icon: Icon(Icons.account_balance_wallet_outlined),
               selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-              label: 'Payouts',
+              label: _navTr('shell.payouts', 'Payouts'),
             ),
             NavigationDestination(
               icon: Icon(Icons.campaign_outlined),
               selectedIcon: Icon(Icons.campaign_rounded),
-              label: 'Campaigns',
+              label: _navTr('shell.campaigns', 'Campaigns'),
             ),
             NavigationDestination(
               icon: Icon(Icons.account_tree_outlined),
               selectedIcon: Icon(Icons.account_tree_rounded),
-              label: 'Catalog data',
+              label: _navTr('shell.catalogData', 'Catalog data'),
             ),
             NavigationDestination(
               icon: Icon(Icons.tune_outlined),
               selectedIcon: Icon(Icons.tune_rounded),
-              label: 'Attributes',
+              label: _navTr('shell.attributes', 'Attributes'),
             ),
             NavigationDestination(
               icon: Icon(Icons.settings_outlined),
               selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Settings',
+              label: _navTr('shell.settings', 'Settings'),
             ),
           ]
         : isCustomer || !sellerApproved && !sellerSuspended
-        ? const [
+        ? <NavigationDestination>[
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
+              label: _navTr('shell.home', 'Home'),
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
-              label: 'Account',
+              label: _navTr('shell.account', 'Account'),
             ),
           ]
         : sellerSuspended
-        ? const [
+        ? <NavigationDestination>[
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
+              label: _navTr('shell.home', 'Home'),
             ),
             NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long_rounded),
-              label: 'Orders',
+              label: _navTr('shell.orders', 'Orders'),
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
-              label: 'Account',
+              label: _navTr('shell.account', 'Account'),
             ),
           ]
-        : const [
+        : <NavigationDestination>[
             NavigationDestination(
               icon: Icon(Icons.home_outlined),
               selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
+              label: _navTr('shell.home', 'Home'),
             ),
             NavigationDestination(
               icon: Icon(Icons.inventory_2_outlined),
               selectedIcon: Icon(Icons.inventory_2_rounded),
-              label: 'Products',
+              label: _navTr('shell.products', 'Products'),
             ),
             NavigationDestination(
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long_rounded),
-              label: 'Orders',
+              label: _navTr('shell.orders', 'Orders'),
             ),
             NavigationDestination(
               icon: Icon(Icons.person_outline_rounded),
               selectedIcon: Icon(Icons.person_rounded),
-              label: 'Account',
+              label: _navTr('shell.account', 'Account'),
             ),
             NavigationDestination(
               icon: Icon(Icons.storefront_outlined),
@@ -573,7 +574,9 @@ class _BusinessShellState extends State<BusinessShell> {
         actions: [
           if (isAdmin || _stores.length > 1)
             PopupMenuButton<String>(
-              tooltip: isAdmin ? 'Switch workspace' : 'Switch store',
+              tooltip: isAdmin
+                  ? _navTr('shell.switchWorkspace', 'Switch workspace')
+                  : _navTr('shell.switchStore', 'Switch store'),
               icon: Icon(
                 isAdmin ? Icons.domain_rounded : Icons.swap_horiz_rounded,
               ),
@@ -586,7 +589,14 @@ class _BusinessShellState extends State<BusinessShell> {
                       children: [
                         const Icon(Icons.admin_panel_settings_outlined),
                         const SizedBox(width: 12),
-                        const Expanded(child: Text('Platform workspace')),
+                        Expanded(
+                          child: Text(
+                            _navTr(
+                              'shell.platformWorkspace',
+                              'Platform workspace',
+                            ),
+                          ),
+                        ),
                         if (widget.session.sellerStoreId == null)
                           Icon(
                             Icons.check_rounded,
@@ -600,9 +610,9 @@ class _BusinessShellState extends State<BusinessShell> {
                   final name = store['businessName']?.toString() ?? 'Store';
                   final status = store['status']?.toString() ?? '';
                   final statusLabel = status == 'draft'
-                      ? ' · Setup incomplete'
+                      ? ' · ${_navTr('seller.status.draft', 'Setup incomplete')}'
                       : status == 'suspended'
-                      ? ' · Suspended'
+                      ? ' · ${_navTr('seller.status.suspended', 'Suspended')}'
                       : '';
                   return PopupMenuItem<String>(
                     value: id,
@@ -624,7 +634,7 @@ class _BusinessShellState extends State<BusinessShell> {
             ),
           if (user?.role == 'seller' || isAdmin)
             IconButton(
-              tooltip: 'Add store',
+              tooltip: _navTr('shell.addStore', 'Add store'),
               onPressed: _createStore,
               icon: const Icon(Icons.add_business_outlined),
             ),
@@ -814,6 +824,8 @@ class _BusinessShellState extends State<BusinessShell> {
         return MetaTagsScreen(session: session);
       case 'pos':
         return PosScreen(session: session);
+      case 'productTranslations':
+        return ProductTranslationsScreen(session: session);
       case 'auditLogs':
         return AuditLogsScreen(session: session);
       case 'secrets':

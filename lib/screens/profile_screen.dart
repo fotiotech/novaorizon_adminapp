@@ -75,6 +75,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _setLocale(String locale) async {
     final next = normalizeLocale(locale);
+    currentAdminLocale = next;
     setState(() => _locale = next);
     try {
       await widget.session.api.patch(

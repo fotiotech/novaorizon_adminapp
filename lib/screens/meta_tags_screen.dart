@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -201,7 +203,7 @@ class _MetaTagsScreenState extends State<MetaTagsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Meta tags')),
+      appBar: AppBar(title: Text(t('screen.metaTags'))),
       body: _buildBody(context),
     );
   }

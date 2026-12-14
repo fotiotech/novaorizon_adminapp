@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -68,7 +70,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Finance')),
+      appBar: AppBar(title: Text(t('screen.finance'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -322,7 +324,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Invoices'),
+        title: Text(t('screen.invoices')),
         actions: [
           DropdownButton<String>(
             value: _status,
@@ -572,7 +574,7 @@ class _ContactMessagesScreenState extends State<ContactMessagesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages'),
+        title: Text(t('screen.messages')),
         actions: [
           DropdownButton<String>(
             value: _status,
@@ -765,7 +767,7 @@ class _PaymentSettingsScreenState extends State<PaymentSettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Payment settings')),
+      appBar: AppBar(title: Text(t('screen.paymentSettings'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -926,7 +928,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Analytics'),
+        title: Text(t('screen.analytics')),
         bottom: TabBar(
           controller: _tabs,
           tabs: const [

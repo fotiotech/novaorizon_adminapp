@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../config.dart';
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
@@ -245,7 +247,7 @@ class _SecretsScreenState extends State<SecretsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Integration secrets')),
+      appBar: AppBar(title: Text(t('screen.secrets'))),
       body: _buildBody(context),
     );
   }

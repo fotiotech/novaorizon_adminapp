@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -280,7 +282,7 @@ class _PosScreenState extends State<PosScreen> {
     final discount = _num(_cart['discount']);
     final total = _num(_cart['total']);
     return Scaffold(
-      appBar: AppBar(title: const Text('Point of sale')),
+      appBar: AppBar(title: Text(t('screen.pos'))),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),

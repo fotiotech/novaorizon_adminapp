@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
+
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
@@ -128,7 +130,7 @@ class _CmsPagesScreenState extends State<CmsPagesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Pages'),
+        title: Text(t('screen.pages')),
         leading: IconButton(
           tooltip: 'Back',
           onPressed: () => Navigator.of(context).maybePop(),
@@ -200,6 +202,13 @@ class _PageCard extends StatelessWidget {
     final slug = page['slug']?.toString() ?? '';
     final status = page['status']?.toString() ?? 'draft';
     final updatedAt = page['updatedAt'];
+    final translations = page['translations'];
+    final fr = translations is Map && translations['fr'] is Map
+        ? translations['fr'] as Map
+        : const <dynamic, dynamic>{};
+    final hasFrench = fr.values.any(
+      (value) => value is String && value.trim().isNotEmpty,
+    );
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -246,6 +255,25 @@ class _PageCard extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         StatusPill(label: status),
+                        if (hasFrench)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'FR',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.blue,
+                              ),
+                            ),
+                          ),
                         if (updatedAt != null)
                           Text(
                             'Updated ${formatDate(updatedAt)}',
@@ -291,6 +319,9 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
   late final TextEditingController _slug;
   late final TextEditingController _excerpt;
   late final TextEditingController _content;
+  late final TextEditingController _frTitle;
+  late final TextEditingController _frExcerpt;
+  late final TextEditingController _frContent;
   bool _published = false;
   bool _saving = false;
   String? _error;
@@ -299,10 +330,17 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
   void initState() {
     super.initState();
     final page = widget.page ?? {};
+    final translations = page['translations'];
+    final fr = translations is Map && translations['fr'] is Map
+        ? translations['fr'] as Map
+        : const <String, dynamic>{};
     _title = TextEditingController(text: page['title']?.toString() ?? '');
     _slug = TextEditingController(text: page['slug']?.toString() ?? '');
     _excerpt = TextEditingController(text: page['excerpt']?.toString() ?? '');
     _content = TextEditingController(text: page['content']?.toString() ?? '');
+    _frTitle = TextEditingController(text: fr['title']?.toString() ?? '');
+    _frExcerpt = TextEditingController(text: fr['excerpt']?.toString() ?? '');
+    _frContent = TextEditingController(text: fr['content']?.toString() ?? '');
     _published = page['status']?.toString() == 'published';
   }
 
@@ -312,6 +350,9 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
     _slug.dispose();
     _excerpt.dispose();
     _content.dispose();
+    _frTitle.dispose();
+    _frExcerpt.dispose();
+    _frContent.dispose();
     super.dispose();
   }
 
@@ -339,11 +380,23 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
       _error = null;
     });
     try {
+      final existingTranslations = existing['translations'];
+      final fr = <String, dynamic>{
+        if (_frTitle.text.trim().isNotEmpty) 'title': _frTitle.text.trim(),
+        if (_frExcerpt.text.trim().isNotEmpty) 'excerpt': _frExcerpt.text.trim(),
+        if (_frContent.text.trim().isNotEmpty) 'content': _frContent.text.trim(),
+      };
+      final translations = <String, dynamic>{
+        if (existingTranslations is Map)
+          ...Map<String, dynamic>.from(existingTranslations),
+        'fr': fr,
+      };
       final body = <String, dynamic>{
         'title': title,
         'slug': slug,
         'excerpt': _excerpt.text.trim(),
         'content': _content.text,
+        'translations': translations,
         'status': _published ? 'published' : 'draft',
         'publishedAt': _published
             ? (parsedPublishedAt ?? DateTime.now().toUtc().toIso8601String())
@@ -387,10 +440,10 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.page == null ? 'New page' : 'Edit page'),
+        title: Text(widget.page == null ? t('screen.newPage') : t('screen.editPage')),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
         children: [
           TextField(
             controller: _title,
@@ -428,6 +481,42 @@ class _PageEditorScreenState extends State<_PageEditorScreen> {
             decoration: const InputDecoration(
               labelText: 'Content (HTML)',
               hintText: '<h1>About us</h1>…',
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'French translation',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            controller: _frTitle,
+            enabled: !_saving,
+            maxLength: 120,
+            decoration: const InputDecoration(labelText: 'Titre (FR)'),
+          ),
+          const SizedBox(height: 4),
+          TextField(
+            controller: _frExcerpt,
+            enabled: !_saving,
+            maxLines: 2,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              labelText: 'Extrait (FR)',
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 4),
+          TextField(
+            controller: _frContent,
+            enabled: !_saving,
+            minLines: 6,
+            maxLines: 12,
+            decoration: const InputDecoration(
+              labelText: 'Contenu (FR, HTML)',
               alignLabelWithHint: true,
             ),
           ),

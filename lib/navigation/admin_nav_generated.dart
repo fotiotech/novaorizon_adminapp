@@ -233,6 +233,14 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         roles: <String>["admin","seller"],
       ),
       AdminNavLink(
+        id: "product-translations",
+        label: "Product translations",
+        icon: "pages",
+        web: "/catalog/products/translations",
+        mobile: "productTranslations",
+        roles: <String>["admin"],
+      ),
+      AdminNavLink(
         id: "product-review",
         label: "Product review",
         icon: "review",

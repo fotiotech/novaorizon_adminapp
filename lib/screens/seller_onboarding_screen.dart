@@ -176,6 +176,7 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
 
   Future<void> _switchLocale(String locale) async {
     final next = normalizeLocale(locale);
+    currentAdminLocale = next;
     setState(() => _locale = next);
     try {
       await widget.session.api.patch(
