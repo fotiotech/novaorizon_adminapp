@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+﻿import 'package:material_ui/material_ui.dart';
 
 /// Maps the icon ids in `shared/admin-navigation.json` to Material icons so the
 /// mobile drawer mirrors the web admin sidebar.
@@ -96,6 +96,10 @@ IconData adminNavIcon(String name) {
       return Icons.article_outlined;
     case 'pos':
       return Icons.point_of_sale_outlined;
+    case 'reports':
+      return Icons.assessment_outlined;
+    case 'audit':
+      return Icons.fact_check_outlined;
     case 'settings':
       return Icons.settings_outlined;
     case 'secrets':
@@ -106,3 +110,4 @@ IconData adminNavIcon(String name) {
       return Icons.circle_outlined;
   }
 }
+

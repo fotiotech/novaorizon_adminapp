@@ -376,6 +376,13 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         roles: <String>["admin"],
       ),
       AdminNavLink(
+        id: "expenses",
+        label: "Expenses",
+        icon: "payments",
+        web: "/payment/expenses",
+        roles: <String>["admin"],
+      ),
+      AdminNavLink(
         id: "payouts",
         label: "Payouts",
         icon: "payouts",
@@ -510,6 +517,13 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         roles: <String>["admin"],
       ),
       AdminNavLink(
+        id: "meta-tags",
+        label: "Meta tags",
+        icon: "seo",
+        web: "/channels/store/content/meta-tags",
+        roles: <String>["admin"],
+      ),
+      AdminNavLink(
         id: "pages",
         label: "Pages",
         icon: "pages",
@@ -522,6 +536,21 @@ const List<AdminNavSection> adminNavSections = <AdminNavSection>[
         label: "POS",
         icon: "pos",
         web: "/channels/pos",
+        roles: <String>["admin"],
+      ),
+    ],
+  ),
+  AdminNavSection(
+    id: "reports",
+    title: "Reports",
+    icon: "reports",
+    roles: <String>["admin"],
+    links: <AdminNavLink>[
+      AdminNavLink(
+        id: "audit-logs",
+        label: "Audit logs",
+        icon: "audit",
+        web: "/reports/audit-logs",
         roles: <String>["admin"],
       ),
     ],

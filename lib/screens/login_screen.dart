@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/admin_session.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.session});
@@ -44,6 +45,15 @@ class _LoginScreenState extends State<LoginScreen> {
         password: _passwordController.text,
       );
     }
+  }
+
+  Future<void> _openForgotPassword() async {
+    widget.session.clearError();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ForgotPasswordScreen(session: widget.session),
+      ),
+    );
   }
 
   @override
@@ -218,6 +228,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           return null;
                         },
                       ),
+                      if (!_isSigningUp) ...[
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: session.busy
+                                ? null
+                                : _openForgotPassword,
+                            child: const Text('Forgot password?'),
+                          ),
+                        ),
+                      ],
                       if (session.error != null) ...[
                         const SizedBox(height: 16),
                         Container(

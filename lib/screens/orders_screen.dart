@@ -15,13 +15,18 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
+  static const _pageSize = 20;
+
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _orders = [];
   String _view = 'orders';
   String _refundStatus = 'all';
+  String _orderStatusFilter = 'all';
+  String _paymentStatusFilter = 'all';
   String? _error;
   bool _loading = true;
   int _total = 0;
+  int _page = 1;
 
   @override
   void initState() {
@@ -39,17 +44,29 @@ class _OrdersScreenState extends State<OrdersScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  int get _totalPages {
+    if (_total <= 0) return 1;
+    return ((_total + _pageSize - 1) ~/ _pageSize).clamp(1, 1 << 31);
+  }
+
+  bool get _canDeleteOrders => widget.session.user?.role == 'admin';
+
+  Future<void> _load({bool resetPage = false}) async {
+    if (resetPage) _page = 1;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final query = <String, String>{
-        'page': '1',
-        'limit': _view == 'refunds' ? '100' : '30',
-      };
-      if (_view == 'refunds') query['orderStatus'] = 'return_requested';
+      final query = <String, String>{'page': '$_page', 'limit': '$_pageSize'};
+      if (_view == 'refunds') {
+        query['orderStatus'] = 'return_requested';
+      } else if (_orderStatusFilter != 'all') {
+        query['orderStatus'] = _orderStatusFilter;
+      }
+      if (_paymentStatusFilter != 'all') {
+        query['paymentStatus'] = _paymentStatusFilter;
+      }
       final search = _searchController.text.trim();
       if (search.isNotEmpty) query['search'] = search;
       final response = asJsonMap(
@@ -60,6 +77,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
       setState(() {
         _orders = rows is List ? rows.map(asJsonMap).toList() : [];
         _total = asInt(response['total']);
+        final currentPage = asInt(response['currentPage']);
+        if (currentPage > 0) _page = currentPage;
       });
     } on ApiException catch (exception) {
       if (mounted) setState(() => _error = exception.message);
@@ -97,14 +116,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
           child: TextField(
             controller: _searchController,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _load(),
+            onSubmitted: (_) => _load(resetPage: true),
             decoration: InputDecoration(
               hintText: _view == 'refunds'
                   ? 'Search return request or customer'
                   : 'Search order, customer or email',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: IconButton(
-                onPressed: _load,
+                onPressed: () => _load(resetPage: true),
                 tooltip: 'Search',
                 icon: const Icon(Icons.arrow_forward_rounded),
               ),
@@ -120,8 +139,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 selected: _view == 'orders',
                 onSelected: (_) {
                   if (_view == 'orders') return;
-                  setState(() => _view = 'orders');
-                  _load();
+                  setState(() {
+                    _view = 'orders';
+                    _refundStatus = 'all';
+                  });
+                  _load(resetPage: true);
                 },
               ),
               const SizedBox(width: 8),
@@ -134,12 +156,86 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     _view = 'refunds';
                     _refundStatus = 'all';
                   });
-                  _load();
+                  _load(resetPage: true);
                 },
               ),
             ],
           ),
         ),
+        if (_view == 'orders')
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _orderStatusFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Order status',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final value in _orderStatusFilters)
+                        DropdownMenuItem(
+                          value: value,
+                          child: Text(
+                            value == 'all'
+                                ? 'All statuses'
+                                : _orderStatusLabel(value),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _loading
+                        ? null
+                        : (value) {
+                            if (value == null || value == _orderStatusFilter) {
+                              return;
+                            }
+                            setState(() => _orderStatusFilter = value);
+                            _load(resetPage: true);
+                          },
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _paymentStatusFilter,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Payment status',
+                      isDense: true,
+                      border: OutlineInputBorder(),
+                    ),
+                    items: [
+                      for (final value in _paymentStatusFilters)
+                        DropdownMenuItem(
+                          value: value,
+                          child: Text(
+                            value == 'all'
+                                ? 'All payments'
+                                : _orderStatusLabel(value),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: _loading
+                        ? null
+                        : (value) {
+                            if (value == null ||
+                                value == _paymentStatusFilter) {
+                              return;
+                            }
+                            setState(() => _paymentStatusFilter = value);
+                            _load(resetPage: true);
+                          },
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (_view == 'refunds')
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -178,7 +274,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
             children: [
               Text(
                 _view == 'refunds'
-                    ? '${visible.length} return requests'
+                    ? '$_total return requests'
                     : '$_total orders',
                 style: TextStyle(
                   color: Colors.blueGrey.shade600,
@@ -217,7 +313,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   )
                 : ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     itemCount: visible.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) => _view == 'refunds'
@@ -232,6 +328,45 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   ),
           ),
         ),
+        if (_totalPages > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _loading || _page <= 1
+                      ? null
+                      : () {
+                          setState(() => _page -= 1);
+                          _load();
+                        },
+                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                  label: const Text('Previous'),
+                ),
+                Expanded(
+                  child: Text(
+                    'Page $_page of $_totalPages',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.blueGrey.shade600,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _loading || _page >= _totalPages
+                      ? null
+                      : () {
+                          setState(() => _page += 1);
+                          _load();
+                        },
+                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                  label: const Text('Next'),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -249,6 +384,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       builder: (sheetContext) => _OrderDetails(
         order: order,
         session: widget.session,
+        canDelete: _canDeleteOrders,
         onDone: (message) {
           Navigator.of(sheetContext).pop();
           _load();
@@ -518,11 +654,13 @@ class _OrderDetails extends StatefulWidget {
   const _OrderDetails({
     required this.order,
     required this.session,
+    required this.canDelete,
     required this.onDone,
   });
 
   final Map<String, dynamic> order;
   final AdminSession session;
+  final bool canDelete;
   final void Function(String message) onDone;
 
   @override
@@ -680,6 +818,41 @@ class _OrderDetailsState extends State<_OrderDetails> {
     );
   }
 
+  Future<void> _deleteOrder() async {
+    final orderNumber = order['orderNumber']?.toString() ?? '';
+    if (orderNumber.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Delete order #$orderNumber?'),
+        content: const Text(
+          'This permanently removes the order and releases any reserved stock. '
+          'It cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete order'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _run(
+      () => widget.session.api.delete(
+        '/api/orders/${Uri.encodeComponent(orderNumber)}',
+      ),
+      'Order #$orderNumber deleted.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = order['products'] is List
@@ -698,11 +871,14 @@ class _OrderDetailsState extends State<_OrderDetails> {
         !['cancelled', 'returned'].contains(orderStatus);
     final showReturnActions = orderStatus == 'return_requested';
     final showVerifyReturn = returnStatus == 'approved_for_return';
+    final showDelete =
+        widget.canDelete && (order['orderNumber']?.toString() ?? '').isNotEmpty;
     final hasActions =
         nextStatuses.isNotEmpty ||
         canMarkPaid ||
         showReturnActions ||
-        showVerifyReturn;
+        showVerifyReturn ||
+        showDelete;
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -792,6 +968,18 @@ class _OrderDetailsState extends State<_OrderDetails> {
                         onPressed: _markPaymentReceived,
                         icon: const Icon(Icons.payments_outlined, size: 18),
                         label: const Text('Mark payment received'),
+                      ),
+                    if (showDelete)
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: _deleteOrder,
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 18,
+                        ),
+                        label: const Text('Delete order'),
                       ),
                   ],
                 ),
@@ -883,6 +1071,29 @@ class _OrderDetailsState extends State<_OrderDetails> {
     );
   }
 }
+
+const List<String> _orderStatusFilters = [
+  'all',
+  'pending',
+  'confirmed',
+  'processing',
+  'shipped',
+  'delivered',
+  'return_requested',
+  'returned',
+  'cancelled',
+];
+
+const List<String> _paymentStatusFilters = [
+  'all',
+  'pending',
+  'cod_pending',
+  'partially_paid',
+  'paid',
+  'failed',
+  'cancelled',
+  'refunded',
+];
 
 const Map<String, List<String>> _orderTransitions = {
   'pending': ['confirmed', 'cancelled'],

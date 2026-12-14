@@ -4,6 +4,47 @@ import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
 
+/// Customer-facing label for a store status. Draft/pending stores have not
+/// finished onboarding, so they read as "Setup incomplete" rather than the
+/// internal status value.
+String _sellerStatusLabel(dynamic rawStatus) {
+  switch (rawStatus?.toString() ?? '') {
+    case 'draft':
+    case 'pending':
+      return 'Setup incomplete';
+    case 'approved':
+      return 'Active';
+    case 'suspended':
+      return 'Suspended';
+    case 'rejected':
+      return 'Rejected';
+    default:
+      final value = rawStatus?.toString() ?? '';
+      if (value.isEmpty) return 'Unknown';
+      final words = value.replaceAll('_', ' ').split(' ');
+      return words
+          .map(
+            (word) => word.isEmpty
+                ? word
+                : '${word[0].toUpperCase()}${word.substring(1)}',
+          )
+          .join(' ');
+  }
+}
+
+String _storeFilterLabel(String value) {
+  switch (value) {
+    case 'all':
+      return 'All';
+    case 'active':
+      return 'Active';
+    case 'setup':
+      return 'Setup incomplete';
+    default:
+      return 'Suspended';
+  }
+}
+
 class SellerStoresScreen extends StatefulWidget {
   const SellerStoresScreen({super.key, required this.session});
 
@@ -149,6 +190,7 @@ class _SellerStoresScreenState extends State<SellerStoresScreen> {
       final owner = asJsonMap(store['ownerUserId']);
       final matchesStatus = switch (_status) {
         'active' => store['status'] == 'approved',
+        'setup' => const ['draft', 'pending'].contains(store['status']),
         'suspended' => store['status'] == 'suspended',
         _ => true,
       };
@@ -228,15 +270,9 @@ class _SellerStoresScreenState extends State<SellerStoresScreen> {
           Wrap(
             spacing: 8,
             children: [
-              for (final value in ['all', 'active', 'suspended'])
+              for (final value in ['all', 'active', 'setup', 'suspended'])
                 ChoiceChip(
-                  label: Text(
-                    value == 'all'
-                        ? 'All'
-                        : value == 'active'
-                        ? 'Active'
-                        : 'Suspended',
-                  ),
+                  label: Text(_storeFilterLabel(value)),
                   selected: _status == value,
                   onSelected: (_) => setState(() => _status = value),
                 ),
@@ -307,11 +343,7 @@ class _SellerStoreCard extends StatelessWidget {
           ),
         ),
         isThreeLine: true,
-        trailing: StatusPill(
-          label: store['status'] == 'approved'
-              ? 'active'
-              : store['status']?.toString() ?? 'unknown',
-        ),
+        trailing: StatusPill(label: _sellerStatusLabel(store['status'])),
       ),
     );
   }
@@ -369,7 +401,29 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
     }
   }
 
+  Future<void> _editStore() async {
+    final seller = asJsonMap(_data?['seller']);
+    if (seller.isEmpty) return;
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _EditStoreSheet(
+        session: widget.session,
+        sellerId: widget.sellerId,
+        store: seller,
+      ),
+    );
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Store details updated.')));
+      await _load();
+    }
+  }
+
   Future<void> _changeStatus(String status) async {
+    if (status != 'approved' && status != 'suspended') return;
     final controller = TextEditingController();
     final note = await showDialog<String>(
       context: context,
@@ -662,7 +716,10 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
               .reversed
               .toList()
         : <Map<String, dynamic>>[];
-    final suspended = seller['status'] == 'suspended';
+    final storeStatus = seller['status']?.toString() ?? 'draft';
+    final suspended = storeStatus == 'suspended';
+    final canChangeStatus =
+        storeStatus == 'approved' || storeStatus == 'suspended';
 
     return Scaffold(
       appBar: AppBar(
@@ -690,7 +747,7 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                         ),
-                        StatusPill(label: suspended ? 'suspended' : 'active'),
+                        StatusPill(label: _sellerStatusLabel(storeStatus)),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -709,28 +766,53 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
                         child: Text('Status note: ${seller['statusNote']}'),
                       ),
                     const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.tonalIcon(
-                        onPressed: _saving
-                            ? null
-                            : () => _changeStatus(
-                                suspended ? 'approved' : 'suspended',
-                              ),
-                        icon: Icon(
-                          suspended
-                              ? Icons.check_circle_outline
-                              : Icons.block_outlined,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.tonalIcon(
+                            onPressed: _saving ? null : _editStore,
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: const Text('Edit store'),
+                          ),
                         ),
-                        label: Text(
-                          _saving
-                              ? 'Saving…'
-                              : suspended
-                              ? 'Reactivate store'
-                              : 'Suspend store',
+                        if (canChangeStatus) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: _saving
+                                  ? null
+                                  : () => _changeStatus(
+                                      suspended ? 'approved' : 'suspended',
+                                    ),
+                              icon: Icon(
+                                suspended
+                                    ? Icons.check_circle_outline
+                                    : Icons.block_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _saving
+                                    ? 'Saving…'
+                                    : suspended
+                                    ? 'Reactivate store'
+                                    : 'Suspend store',
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (!canChangeStatus)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Complete the store setup and business details before it can be activated or suspended.',
+                          style: TextStyle(
+                            color: Colors.blueGrey.shade600,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -1101,6 +1183,440 @@ class _SellerStoreDetailsPageState extends State<_SellerStoreDetailsPage> {
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EditStoreSheet extends StatefulWidget {
+  const _EditStoreSheet({
+    required this.session,
+    required this.sellerId,
+    required this.store,
+  });
+
+  final AdminSession session;
+  final String sellerId;
+  final Map<String, dynamic> store;
+
+  @override
+  State<_EditStoreSheet> createState() => _EditStoreSheetState();
+}
+
+class _EditStoreSheetState extends State<_EditStoreSheet> {
+  late final Map<String, String> _initial;
+  late final TextEditingController _businessName;
+  late final TextEditingController _legalName;
+  late final TextEditingController _email;
+  late final TextEditingController _phone;
+  late final TextEditingController _website;
+  late final TextEditingController _registrationNumber;
+  late final TextEditingController _street;
+  late final TextEditingController _city;
+  late final TextEditingController _region;
+  late final TextEditingController _country;
+  late final TextEditingController _deliveryRegions;
+  late final TextEditingController _deliveryFee;
+  late final TextEditingController _freeDeliveryThreshold;
+  late final TextEditingController _estimatedDeliveryDays;
+  late final TextEditingController _deliveryInstructions;
+
+  bool _saving = false;
+  String? _error;
+
+  static String _text(dynamic value) => value?.toString() ?? '';
+
+  static String _numberText(dynamic value, {String fallback = ''}) {
+    if (value == null) return fallback;
+    final number = double.tryParse(value.toString());
+    if (number == null) return value.toString();
+    return number == number.roundToDouble()
+        ? number.toInt().toString()
+        : number.toString();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final store = widget.store;
+    final pickup = asJsonMap(store['pickupAddress']);
+    final regions = store['deliveryRegions'] is List
+        ? (store['deliveryRegions'] as List)
+              .map((value) => value.toString())
+              .where((value) => value.isNotEmpty)
+              .join(', ')
+        : '';
+    _initial = {
+      'businessName': _text(store['businessName']),
+      'legalName': _text(store['legalName']),
+      'email': _text(store['email']),
+      'phone': _text(store['phone']),
+      'website': _text(store['website']),
+      'registrationNumber': _text(store['registrationNumber']),
+      'street': _text(pickup['street']),
+      'city': _text(pickup['city']),
+      'region': _text(pickup['region']),
+      'country': _text(pickup['country']),
+      'deliveryRegions': regions,
+      'deliveryFee': _numberText(store['deliveryFee'], fallback: '0'),
+      'freeDeliveryThreshold': store['freeDeliveryThreshold'] == null
+          ? ''
+          : _numberText(store['freeDeliveryThreshold']),
+      'estimatedDeliveryDays': _numberText(
+        store['estimatedDeliveryDays'],
+        fallback: '3',
+      ),
+      'deliveryInstructions': _text(store['deliveryInstructions']),
+    };
+    _businessName = TextEditingController(text: _initial['businessName']);
+    _legalName = TextEditingController(text: _initial['legalName']);
+    _email = TextEditingController(text: _initial['email']);
+    _phone = TextEditingController(text: _initial['phone']);
+    _website = TextEditingController(text: _initial['website']);
+    _registrationNumber = TextEditingController(
+      text: _initial['registrationNumber'],
+    );
+    _street = TextEditingController(text: _initial['street']);
+    _city = TextEditingController(text: _initial['city']);
+    _region = TextEditingController(text: _initial['region']);
+    _country = TextEditingController(text: _initial['country']);
+    _deliveryRegions = TextEditingController(text: _initial['deliveryRegions']);
+    _deliveryFee = TextEditingController(text: _initial['deliveryFee']);
+    _freeDeliveryThreshold = TextEditingController(
+      text: _initial['freeDeliveryThreshold'],
+    );
+    _estimatedDeliveryDays = TextEditingController(
+      text: _initial['estimatedDeliveryDays'],
+    );
+    _deliveryInstructions = TextEditingController(
+      text: _initial['deliveryInstructions'],
+    );
+  }
+
+  @override
+  void dispose() {
+    _businessName.dispose();
+    _legalName.dispose();
+    _email.dispose();
+    _phone.dispose();
+    _website.dispose();
+    _registrationNumber.dispose();
+    _street.dispose();
+    _city.dispose();
+    _region.dispose();
+    _country.dispose();
+    _deliveryRegions.dispose();
+    _deliveryFee.dispose();
+    _freeDeliveryThreshold.dispose();
+    _estimatedDeliveryDays.dispose();
+    _deliveryInstructions.dispose();
+    super.dispose();
+  }
+
+  void _fail(String message) {
+    setState(() => _error = message);
+  }
+
+  Map<String, dynamic>? _buildPayload() {
+    final payload = <String, dynamic>{};
+
+    void addText(
+      String key,
+      TextEditingController controller, {
+      bool lowercase = false,
+    }) {
+      var value = controller.text.trim();
+      if (lowercase) value = value.toLowerCase();
+      if (value != _initial[key]) payload[key] = value;
+    }
+
+    final businessName = _businessName.text.trim();
+    if (businessName != _initial['businessName']) {
+      if (businessName.length < 2) {
+        _fail('Store name must be at least 2 characters.');
+        return null;
+      }
+      payload['businessName'] = businessName;
+    }
+    addText('legalName', _legalName);
+    addText('email', _email, lowercase: true);
+    addText('phone', _phone);
+    addText('website', _website);
+    addText('registrationNumber', _registrationNumber);
+
+    final street = _street.text.trim();
+    final city = _city.text.trim();
+    final region = _region.text.trim();
+    final country = _country.text.trim().toUpperCase();
+    final pickupChanged =
+        street != _initial['street'] ||
+        city != _initial['city'] ||
+        region != _initial['region'] ||
+        country != _initial['country'];
+    if (pickupChanged) {
+      if (street.isEmpty ||
+          city.isEmpty ||
+          region.isEmpty ||
+          country.length != 2) {
+        _fail(
+          'Complete the pickup address and use a two-letter country code, '
+          'for example CM.',
+        );
+        return null;
+      }
+      payload['pickupAddress'] = {
+        'street': street,
+        'city': city,
+        'region': region,
+        'country': country,
+      };
+    }
+
+    final regionsText = _deliveryRegions.text.trim();
+    if (regionsText != _initial['deliveryRegions']) {
+      final regions = regionsText
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty)
+          .toSet()
+          .toList();
+      if (regions.isEmpty) {
+        _fail('Add at least one delivery region.');
+        return null;
+      }
+      payload['deliveryRegions'] = regions;
+    }
+
+    final feeText = _deliveryFee.text.trim();
+    if (feeText != _initial['deliveryFee']) {
+      final fee = double.tryParse(feeText);
+      if (fee == null || fee < 0) {
+        _fail('Delivery fee must be zero or greater.');
+        return null;
+      }
+      payload['deliveryFee'] = fee;
+    }
+
+    final thresholdText = _freeDeliveryThreshold.text.trim();
+    if (thresholdText != _initial['freeDeliveryThreshold']) {
+      if (thresholdText.isEmpty) {
+        payload['freeDeliveryThreshold'] = null;
+      } else {
+        final threshold = double.tryParse(thresholdText);
+        if (threshold == null || threshold < 0) {
+          _fail('The free delivery threshold must be zero or greater.');
+          return null;
+        }
+        payload['freeDeliveryThreshold'] = threshold;
+      }
+    }
+
+    final daysText = _estimatedDeliveryDays.text.trim();
+    if (daysText != _initial['estimatedDeliveryDays']) {
+      final days = int.tryParse(daysText);
+      if (days == null || days < 1 || days > 90) {
+        _fail('Estimated delivery days must be between 1 and 90.');
+        return null;
+      }
+      payload['estimatedDeliveryDays'] = days;
+    }
+
+    final instructions = _deliveryInstructions.text.trim();
+    if (instructions != _initial['deliveryInstructions']) {
+      payload['deliveryInstructions'] = instructions.isEmpty
+          ? null
+          : instructions;
+    }
+
+    if (payload.isEmpty) {
+      _fail('No changes to save.');
+      return null;
+    }
+    return payload;
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final payload = _buildPayload();
+    if (payload == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.session.api.patch(
+        '/api/sellers/admin/stores/${Uri.encodeComponent(widget.sellerId)}',
+        body: payload,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } on ApiException catch (exception) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = exception.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = 'Could not update the store details.';
+        });
+      }
+    }
+  }
+
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(top: 10, bottom: 8),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w800),
+    ),
+  );
+
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    String? helper,
+    TextInputType? keyboardType,
+    int maxLines = 1,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextField(
+      controller: controller,
+      enabled: !_saving,
+      keyboardType: keyboardType,
+      maxLines: maxLines,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helper,
+        border: const OutlineInputBorder(),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          22,
+          4,
+          22,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Edit store',
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Update the store’s business and pickup details. Changes are '
+              'saved immediately.',
+              style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 12.5),
+            ),
+            _sectionTitle('Business details'),
+            _field(_businessName, 'Store name'),
+            _field(_legalName, 'Legal business name'),
+            _field(
+              _email,
+              'Contact email',
+              keyboardType: TextInputType.emailAddress,
+            ),
+            _field(_phone, 'Phone', keyboardType: TextInputType.phone),
+            _field(_website, 'Website'),
+            _field(_registrationNumber, 'Registration number'),
+            _sectionTitle('Pickup address'),
+            _field(
+              _street,
+              'Street',
+              helper: 'Required when any address field changes',
+            ),
+            _field(_city, 'City'),
+            _field(_region, 'Region'),
+            _field(
+              _country,
+              'Country code (2 letters)',
+              keyboardType: TextInputType.text,
+            ),
+            _sectionTitle('Delivery'),
+            _field(
+              _deliveryRegions,
+              'Delivery regions',
+              helper: 'Comma separated, for example Littoral, Centre',
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: _field(
+                    _deliveryFee,
+                    'Delivery fee (CFA)',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _field(
+                    _freeDeliveryThreshold,
+                    'Free delivery from',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            _field(
+              _estimatedDeliveryDays,
+              'Estimated delivery days',
+              keyboardType: TextInputType.number,
+            ),
+            _field(_deliveryInstructions, 'Delivery instructions', maxLines: 3),
+            if (_error != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(false),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _saving ? null : _save,
+                    child: _saving
+                        ? const SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Save changes'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

@@ -15,11 +15,14 @@ class CustomersScreen extends StatefulWidget {
 }
 
 class _CustomersScreenState extends State<CustomersScreen> {
+  static const _pageSize = 20;
+
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _customers = [];
   String? _error;
   bool _loading = true;
   int _total = 0;
+  int _page = 1;
 
   @override
   void initState() {
@@ -33,13 +36,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  int get _totalPages {
+    if (_total <= 0) return 1;
+    return ((_total + _pageSize - 1) ~/ _pageSize).clamp(1, 1 << 31);
+  }
+
+  bool get _canDeleteCustomers => widget.session.user?.role == 'admin';
+
+  Future<void> _load({bool resetPage = false}) async {
+    if (resetPage) _page = 1;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final query = <String, String>{'page': '1', 'limit': '40'};
+      final query = <String, String>{'page': '$_page', 'limit': '$_pageSize'};
       final search = _searchController.text.trim();
       if (search.isNotEmpty) query['search'] = search;
       final response = asJsonMap(
@@ -50,6 +61,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
       setState(() {
         _customers = rows is List ? rows.map(asJsonMap).toList() : [];
         _total = asInt(response['total']);
+        final currentPage = asInt(response['currentPage']);
+        if (currentPage > 0) _page = currentPage;
       });
     } on ApiException catch (exception) {
       if (mounted) setState(() => _error = exception.message);
@@ -75,12 +88,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
           child: TextField(
             controller: _searchController,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _load(),
+            onSubmitted: (_) => _load(resetPage: true),
             decoration: InputDecoration(
               hintText: 'Search name or email',
               prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: IconButton(
-                onPressed: _load,
+                onPressed: () => _load(resetPage: true),
                 tooltip: 'Search',
                 icon: const Icon(Icons.arrow_forward_rounded),
               ),
@@ -125,7 +138,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   )
                 : ListView.separated(
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
                     itemCount: _customers.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
@@ -138,6 +151,45 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   ),
           ),
         ),
+        if (_totalPages > 1)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+            child: Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _loading || _page <= 1
+                      ? null
+                      : () {
+                          setState(() => _page -= 1);
+                          _load();
+                        },
+                  icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                  label: const Text('Previous'),
+                ),
+                Expanded(
+                  child: Text(
+                    'Page $_page of $_totalPages',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.blueGrey.shade600,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _loading || _page >= _totalPages
+                      ? null
+                      : () {
+                          setState(() => _page += 1);
+                          _load();
+                        },
+                  icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                  label: const Text('Next'),
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -147,8 +199,20 @@ class _CustomersScreenState extends State<CustomersScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) =>
-          _CustomerDetails(session: widget.session, customer: customer),
+      builder: (sheetContext) => _CustomerDetails(
+        session: widget.session,
+        customer: customer,
+        canDelete: _canDeleteCustomers,
+        onDeleted: (message) {
+          Navigator.of(sheetContext).pop();
+          if (_customers.length == 1 && _page > 1) {
+            setState(() => _page -= 1);
+          }
+          _load();
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(message)));
+        },
+      ),
     );
   }
 }
@@ -258,10 +322,17 @@ class _CustomerCard extends StatelessWidget {
 }
 
 class _CustomerDetails extends StatefulWidget {
-  const _CustomerDetails({required this.session, required this.customer});
+  const _CustomerDetails({
+    required this.session,
+    required this.customer,
+    required this.canDelete,
+    required this.onDeleted,
+  });
 
   final AdminSession session;
   final Map<String, dynamic> customer;
+  final bool canDelete;
+  final void Function(String message) onDeleted;
 
   @override
   State<_CustomerDetails> createState() => _CustomerDetailsState();
@@ -270,7 +341,9 @@ class _CustomerDetails extends StatefulWidget {
 class _CustomerDetailsState extends State<_CustomerDetails> {
   Map<String, dynamic>? _detail;
   String? _error;
+  String? _actionError;
   bool _loading = true;
+  bool _deleting = false;
 
   @override
   void initState() {
@@ -296,6 +369,59 @@ class _CustomerDetailsState extends State<_CustomerDetails> {
       if (mounted) setState(() => _error = 'Could not load customer details.');
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final id = (_detail?['_id'] ?? widget.customer['_id'])?.toString() ?? '';
+    if (id.isEmpty) return;
+    final name = _customerName(widget.customer);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete customer?'),
+        content: Text(
+          'This permanently removes the customer profile for $name. '
+          'Order records are kept for accounting. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Delete customer'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _deleting = true;
+      _actionError = null;
+    });
+    try {
+      await widget.session.api.delete('/api/customers/$id');
+      if (!mounted) return;
+      widget.onDeleted('Customer deleted.');
+    } on ApiException catch (exception) {
+      if (mounted) {
+        setState(() {
+          _deleting = false;
+          _actionError = exception.message;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _deleting = false;
+          _actionError = 'Could not delete this customer.';
+        });
+      }
     }
   }
 
@@ -326,8 +452,39 @@ class _CustomerDetailsState extends State<_CustomerDetails> {
                   ),
                 ],
               )
-            else
+            else ...[
               ..._detailWidgets(context),
+              if (widget.canDelete) ...[
+                const SizedBox(height: 20),
+                if (_actionError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _actionError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                    onPressed: _deleting ? null : _delete,
+                    icon: _deleting
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.delete_outline_rounded, size: 18),
+                    label: Text(_deleting ? 'Deleting…' : 'Delete customer'),
+                  ),
+                ),
+              ],
+            ],
           ],
         ),
       ),

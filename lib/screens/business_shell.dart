@@ -8,6 +8,11 @@ import '../widgets/admin_widgets.dart';
 import '../navigation/admin_nav_generated.dart';
 import '../navigation/admin_nav_icons.dart';
 import 'seller_orders_screen.dart';
+import 'cms_hero_screen.dart';
+import 'cms_pages_screen.dart';
+import 'cms_seo_screen.dart';
+import 'cms_tiles_screen.dart';
+import 'cms_trust_badges_screen.dart';
 import 'parity_screens.dart';
 import 'dashboard_screen.dart';
 import 'campaigns_screen.dart';
@@ -730,6 +735,16 @@ class _BusinessShellState extends State<BusinessShell> {
         return PaymentSettingsScreen(session: session);
       case 'analytics':
         return AnalyticsScreen(session: session);
+      case 'cmsHero':
+        return CmsHeroScreen(session: session);
+      case 'cmsTiles':
+        return CmsTilesScreen(session: session);
+      case 'cmsTrustBadges':
+        return CmsTrustBadgesScreen(session: session);
+      case 'cmsSeo':
+        return CmsSeoScreen(session: session);
+      case 'cmsPages':
+        return CmsPagesScreen(session: session);
       case 'customers':
         return CustomersScreen(
           key: ValueKey('customers-${session.sellerStoreId}'),

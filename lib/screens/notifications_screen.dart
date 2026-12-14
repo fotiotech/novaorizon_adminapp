@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../services/admin_session.dart';
@@ -21,18 +23,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   bool _unreadOnly = false;
   String? _error;
   bool _loading = true;
+  bool _fetching = false;
+  Timer? _autoRefresh;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _autoRefresh = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) _refresh(background: true);
+    });
   }
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  @override
+  void dispose() {
+    _autoRefresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() => _refresh();
+
+  /// Pulls the inbox. Background refreshes (the 30-second timer) do not toggle
+  /// the loading state or replace the list on a transient failure.
+  Future<void> _refresh({bool background = false}) async {
+    if (_fetching) return;
+    _fetching = true;
+    if (!background) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final query = <String, String>{'limit': '60'};
       if (_unreadOnly) query['unread'] = 'true';
@@ -45,13 +66,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         _notifications = rows is List ? rows.map(asJsonMap).toList() : [];
         _unread = asInt(response['unreadCount']);
         _total = asInt(response['total']);
+        _error = null;
       });
     } on ApiException catch (exception) {
-      if (mounted) setState(() => _error = exception.message);
+      if (mounted && !background) {
+        setState(() => _error = exception.message);
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Could not load notifications.');
+      if (mounted && !background) {
+        setState(() => _error = 'Could not load notifications.');
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      _fetching = false;
+      if (mounted && !background) setState(() => _loading = false);
     }
   }
 
