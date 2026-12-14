@@ -4,7 +4,8 @@ import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
 
-/// Stock overview with inline quantity adjustments (`/api/inventory`).
+/// Stock overview with platform, variant and seller-offer quantities
+/// (`/api/inventory`).
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key, required this.session});
 
@@ -95,7 +96,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
         children: [
           TextField(
             controller: _searchController,
@@ -115,7 +116,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -125,7 +126,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   color: const Color(0xFF137A49),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _StatCard(
                   label: 'Low',
@@ -133,7 +134,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   color: const Color(0xFF9A6700),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: _StatCard(
                   label: 'Out',
@@ -143,9 +144,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
+            runSpacing: 6,
             children: [
               for (final entry in const [
                 ('all', 'All'),
@@ -161,23 +163,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(
-                '${visible.length} product${visible.length == 1 ? '' : 's'}',
-                style: TextStyle(
-                  color: Colors.blueGrey.shade600,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
+          const SizedBox(height: 10),
+          Text(
+            '${visible.length} product${visible.length == 1 ? '' : 's'}',
+            style: TextStyle(
+              color: Colors.blueGrey.shade600,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 8),
           if (visible.isEmpty)
             const EmptyState(
-              icon: Icons.inventory_2_outlined,
+              icon: Icons.search_off_rounded,
               title: 'No products match',
               message: 'Try a different search or filter.',
             )
@@ -192,12 +190,49 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _adjust(Map<String, dynamic> item) async {
-    final quantityController = TextEditingController(
-      text: asInt(item['stockQuantity']).toString(),
-    );
+    final isVariantProduct = item['hasVariants'] == true;
+    final variants = item['variants'] is List
+        ? (item['variants'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+    final listings = item['listings'] is List
+        ? (item['listings'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+
     final thresholdController = TextEditingController(
       text: asInt(item['lowStockThreshold']).toString(),
     );
+    final rootQuantityController = TextEditingController(
+      text: asInt(item['platformStock']).toString(),
+    );
+    final variantControllers = <String, TextEditingController>{
+      for (final variant in variants)
+        variant['variantId']?.toString() ?? '':
+            TextEditingController(text: asInt(variant['quantity']).toString()),
+    };
+    final listingControllers = <String, TextEditingController>{};
+    final listingVariantControllers = <String, Map<String, TextEditingController>>{};
+    for (final listing in listings) {
+      final listingId = listing['listingId']?.toString() ?? '';
+      if (listingId.isEmpty) continue;
+      final listingVariants = listing['variants'] is List
+          ? (listing['variants'] as List).map(asJsonMap).toList()
+          : <Map<String, dynamic>>[];
+      if (listingVariants.isNotEmpty) {
+        listingVariantControllers[listingId] = {
+          for (final variant in listingVariants)
+            if (variant['isActive'] != false)
+              variant['variantId']?.toString() ?? '':
+                  TextEditingController(
+                    text: asInt(variant['quantity']).toString(),
+                  ),
+        };
+      } else {
+        listingControllers[listingId] = TextEditingController(
+          text: asInt(listing['quantity']).toString(),
+        );
+      }
+    }
+
     String? dialogError;
     bool saving = false;
 
@@ -208,146 +243,510 @@ class _InventoryScreenState extends State<InventoryScreen> {
       builder: (sheetContext) => StatefulBuilder(
         builder: (sheetContext, setSheetState) => Padding(
           padding: EdgeInsets.fromLTRB(
-            20,
+            16,
             4,
-            20,
-            MediaQuery.viewInsetsOf(sheetContext).bottom + 24,
+            16,
+            MediaQuery.viewInsetsOf(sheetContext).bottom + 20,
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item['productName']?.toString() ?? 'Product',
-                style: Theme.of(sheetContext).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              if ((item['sku']?.toString() ?? '').isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    'SKU ${item['sku']}',
-                    style: TextStyle(
-                      color: Colors.blueGrey.shade600,
-                      fontSize: 12,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item['productName']?.toString() ?? 'Product',
+                  style: Theme.of(sheetContext).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                if ((item['sku']?.toString() ?? '').isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'SKU ${item['sku']}',
+                      style: TextStyle(
+                        color: Colors.blueGrey.shade600,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextField(
+                          controller: thresholdController,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Low-stock threshold',
+                            helperText: 'Status is based on available units',
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _sectionTitle(
+                          sheetContext,
+                          'Platform stock',
+                          isVariantProduct
+                              ? 'Canonical variant quantities used by checkout.'
+                              : 'Canonical product quantity used by checkout.',
+                        ),
+                        if (isVariantProduct)
+                          for (final variant in variants)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          variant['label']?.toString() ?? 'Variant',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                        Text(
+                                          [
+                                            if ((variant['sku']?.toString() ?? '')
+                                                .isNotEmpty)
+                                              'SKU ${variant['sku']}',
+                                            if (asInt(variant['reserved']) > 0)
+                                              '${asInt(variant['reserved'])} reserved',
+                                          ].join(' · '),
+                                          style: TextStyle(
+                                            color: Colors.blueGrey.shade600,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 96,
+                                    child: TextField(
+                                      controller: variantControllers[
+                                          variant['variantId']?.toString() ?? ''],
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Qty',
+                                        isDense: true,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: SizedBox(
+                              width: 140,
+                              child: TextField(
+                                controller: rootQuantityController,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'Quantity',
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 16),
+                        _sectionTitle(
+                          sheetContext,
+                          'Seller offers',
+                          'Offer stock is independent from platform stock. Reserved units cannot be reduced.',
+                        ),
+                        if (listings.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              'No seller offers for this product yet.',
+                              style: TextStyle(
+                                color: Colors.blueGrey.shade600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          )
+                        else
+                          for (final listing in listings)
+                            _listingEditor(
+                              sheetContext,
+                              listing,
+                              listingControllers,
+                              listingVariantControllers,
+                            ),
+                        if (dialogError != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            dialogError!,
+                            style: TextStyle(
+                              color: Theme.of(sheetContext).colorScheme.error,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: quantityController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Stock quantity',
-                        helperText: 'Used by checkout stock checks',
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: saving
+                            ? null
+                            : () => Navigator.of(sheetContext).pop(false),
+                        child: const Text('Cancel'),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextField(
-                      controller: thresholdController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Low-stock threshold',
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: saving
+                            ? null
+                            : () async {
+                                final threshold = int.tryParse(
+                                  thresholdController.text.trim(),
+                                );
+                                if (threshold == null || threshold < 0) {
+                                  setSheetState(
+                                    () => dialogError =
+                                        'Threshold must be a non-negative whole number.',
+                                  );
+                                  return;
+                                }
+                                final payload = <String, dynamic>{
+                                  'lowStockThreshold': threshold,
+                                };
+                                if (isVariantProduct) {
+                                  final rows = <Map<String, dynamic>>[];
+                                  for (final variant in variants) {
+                                    final id =
+                                        variant['variantId']?.toString() ?? '';
+                                    final value = int.tryParse(
+                                      variantControllers[id]?.text.trim() ?? '',
+                                    );
+                                    if (value == null || value < 0) {
+                                      setSheetState(
+                                        () => dialogError =
+                                            'Enter a valid quantity for ${variant['label'] ?? 'each variant'}.',
+                                      );
+                                      return;
+                                    }
+                                    if (value < asInt(variant['reserved'])) {
+                                      setSheetState(
+                                        () => dialogError =
+                                            '${variant['label'] ?? 'Variant'} cannot be lower than its reserved units (${asInt(variant['reserved'])}).',
+                                      );
+                                      return;
+                                    }
+                                    rows.add({
+                                      'variantId': id,
+                                      'quantity': value,
+                                    });
+                                  }
+                                  payload['variants'] = rows;
+                                } else {
+                                  final value = int.tryParse(
+                                    rootQuantityController.text.trim(),
+                                  );
+                                  if (value == null || value < 0) {
+                                    setSheetState(
+                                      () => dialogError =
+                                          'Platform quantity must be a non-negative whole number.',
+                                    );
+                                    return;
+                                  }
+                                  payload['quantity'] = value;
+                                }
+                                if (listings.isNotEmpty) {
+                                  final rows = <Map<String, dynamic>>[];
+                                  for (final listing in listings) {
+                                    final listingId =
+                                        listing['listingId']?.toString() ?? '';
+                                    final listingVariants =
+                                        listing['variants'] is List
+                                            ? (listing['variants'] as List)
+                                                  .map(asJsonMap)
+                                                  .toList()
+                                            : <Map<String, dynamic>>[];
+                                    if (listingVariants.isNotEmpty) {
+                                      final activeVariants = listingVariants
+                                          .where(
+                                            (variant) =>
+                                                variant['isActive'] != false,
+                                          )
+                                          .toList();
+                                      if (activeVariants.isEmpty) continue;
+                                      final variantRows =
+                                          <Map<String, dynamic>>[];
+                                      for (final variant in activeVariants) {
+                                        final id =
+                                            variant['variantId']?.toString() ??
+                                                '';
+                                        final value = int.tryParse(
+                                          listingVariantControllers[listingId]?[id]
+                                                  ?.text
+                                                  .trim() ??
+                                              '',
+                                        );
+                                        if (value == null || value < 0) {
+                                          setSheetState(
+                                            () => dialogError =
+                                                'Enter a valid offer quantity for ${listing['sellerName'] ?? 'a seller'}.',
+                                          );
+                                          return;
+                                        }
+                                        if (value <
+                                            asInt(variant['reserved'])) {
+                                          setSheetState(
+                                            () => dialogError =
+                                                'Offer stock cannot be lower than its reserved units (${asInt(variant['reserved'])}).',
+                                          );
+                                          return;
+                                        }
+                                        variantRows.add({
+                                          'variantId': id,
+                                          'quantity': value,
+                                        });
+                                      }
+                                      rows.add({
+                                        'listingId': listingId,
+                                        'variants': variantRows,
+                                      });
+                                    } else {
+                                      final value = int.tryParse(
+                                        listingControllers[listingId]
+                                                ?.text
+                                                .trim() ??
+                                            '',
+                                      );
+                                      if (value == null || value < 0) {
+                                        setSheetState(
+                                          () => dialogError =
+                                              'Enter a valid offer quantity for ${listing['sellerName'] ?? 'a seller'}.',
+                                        );
+                                        return;
+                                      }
+                                      if (value < asInt(listing['reserved'])) {
+                                        setSheetState(
+                                          () => dialogError =
+                                              'Offer stock cannot be lower than its reserved units (${asInt(listing['reserved'])}).',
+                                        );
+                                        return;
+                                      }
+                                      rows.add({
+                                        'listingId': listingId,
+                                        'quantity': value,
+                                      });
+                                    }
+                                  }
+                                  if (rows.isNotEmpty) {
+                                    payload['listings'] = rows;
+                                  }
+                                }
+                                setSheetState(() {
+                                  saving = true;
+                                  dialogError = null;
+                                });
+                                try {
+                                  await widget.session.api.patch(
+                                    '/api/inventory/${item['product_id']}',
+                                    body: payload,
+                                  );
+                                  if (!sheetContext.mounted) return;
+                                  Navigator.of(sheetContext).pop(true);
+                                } on ApiException catch (exception) {
+                                  setSheetState(() {
+                                    saving = false;
+                                    dialogError = exception.message;
+                                  });
+                                } catch (_) {
+                                  setSheetState(() {
+                                    saving = false;
+                                    dialogError =
+                                        'Could not update stock. Try again.';
+                                  });
+                                }
+                              },
+                        child: saving
+                            ? const SizedBox(
+                                height: 18,
+                                width: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Text('Save stock'),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              if (dialogError != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  dialogError!,
-                  style: TextStyle(
-                    color: Theme.of(sheetContext).colorScheme.error,
-                  ),
+                  ],
                 ),
               ],
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: saving
-                          ? null
-                          : () => Navigator.of(sheetContext).pop(false),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              final quantity = int.tryParse(
-                                quantityController.text.trim(),
-                              );
-                              final threshold = int.tryParse(
-                                thresholdController.text.trim(),
-                              );
-                              if (quantity == null || quantity < 0) {
-                                setSheetState(
-                                  () => dialogError =
-                                      'Return a non-negative stock quantity.',
-                                );
-                                return;
-                              }
-                              setSheetState(() {
-                                saving = true;
-                                dialogError = null;
-                              });
-                              try {
-                                await widget.session.api.patch(
-                                  '/api/inventory/${item['product_id']}',
-                                  body: {
-                                    'quantity': quantity,
-                                    'lowStockThreshold': threshold ?? 10,
-                                  },
-                                );
-                                if (!sheetContext.mounted) return;
-                                Navigator.of(sheetContext).pop(true);
-                              } on ApiException catch (exception) {
-                                setSheetState(() {
-                                  saving = false;
-                                  dialogError = exception.message;
-                                });
-                              } catch (_) {
-                                setSheetState(() {
-                                  saving = false;
-                                  dialogError =
-                                      'Could not update stock. Try again.';
-                                });
-                              }
-                            },
-                      child: saving
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('Save stock'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
       ),
     );
 
-    quantityController.dispose();
     thresholdController.dispose();
+    rootQuantityController.dispose();
+    for (final controller in variantControllers.values) {
+      controller.dispose();
+    }
+    for (final controller in listingControllers.values) {
+      controller.dispose();
+    }
+    for (final controllers in listingVariantControllers.values) {
+      for (final controller in controllers.values) {
+        controller.dispose();
+      }
+    }
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Stock updated.')));
       await _load();
     }
+  }
+
+  Widget _sectionTitle(BuildContext context, String title, String hint) => Padding(
+    padding: const EdgeInsets.only(bottom: 2),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          hint,
+          style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 11),
+        ),
+      ],
+    ),
+  );
+
+  Widget _listingEditor(
+    BuildContext context,
+    Map<String, dynamic> listing,
+    Map<String, TextEditingController> listingControllers,
+    Map<String, Map<String, TextEditingController>> listingVariantControllers,
+  ) {
+    final listingId = listing['listingId']?.toString() ?? '';
+    final listingVariants = listing['variants'] is List
+        ? (listing['variants'] as List).map(asJsonMap).toList()
+        : <Map<String, dynamic>>[];
+    final isActive = listing['isActive'] == true;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.25,
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  listing['sellerName']?.toString() ?? 'Seller',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
+              StatusPill(label: isActive ? 'active' : 'inactive'),
+            ],
+          ),
+          if ((listing['sellerSku']?.toString() ?? '').isNotEmpty ||
+              asInt(listing['reserved']) > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                [
+                  if ((listing['sellerSku']?.toString() ?? '').isNotEmpty)
+                    'Seller SKU ${listing['sellerSku']}',
+                  if (asInt(listing['reserved']) > 0)
+                    '${asInt(listing['reserved'])} reserved',
+                ].join(' · '),
+                style: TextStyle(color: Colors.blueGrey.shade600, fontSize: 11),
+              ),
+            ),
+          if (listingVariants.isNotEmpty)
+            for (final variant in listingVariants)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            variant['label']?.toString() ?? 'Variant',
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                          Text(
+                            variant['isActive'] == false
+                                ? 'Not offered'
+                                : asInt(variant['reserved']) > 0
+                                ? '${asInt(variant['reserved'])} reserved'
+                                : 'Active variant',
+                            style: TextStyle(
+                              color: Colors.blueGrey.shade600,
+                              fontSize: 10.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: 84,
+                      child: variant['isActive'] == false
+                          ? Text(
+                              '${asInt(variant['quantity'])}',
+                              textAlign: TextAlign.right,
+                              style: TextStyle(
+                                color: Colors.blueGrey.shade500,
+                                fontSize: 13,
+                              ),
+                            )
+                          : TextField(
+                              controller: listingVariantControllers[listingId]?[
+                                  variant['variantId']?.toString() ?? ''],
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(isDense: true),
+                            ),
+                    ),
+                  ],
+                ),
+              )
+          else
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: SizedBox(
+                width: 120,
+                child: TextField(
+                  controller: listingControllers[listingId],
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Offer qty',
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
@@ -364,7 +763,7 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
     decoration: BoxDecoration(
       color: color.withValues(alpha: 0.08),
       borderRadius: BorderRadius.circular(14),
@@ -402,51 +801,101 @@ class _InventoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = item['stockStatus']?.toString() ?? 'in_stock';
+    final hasVariants = item['hasVariants'] == true;
+    final listings = item['listingCount'] == null
+        ? 0
+        : asInt(item['listingCount']);
+    final badges = <String>[
+      if (hasVariants) '${item['variants'] is List ? (item['variants'] as List).length : 0} variants',
+      if (listings > 0)
+        '${asInt(item['activeListingCount'])}/$listings offers',
+    ];
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
                       item['productName']?.toString() ?? 'Product',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      'SKU ${item['sku']?.toString().isEmpty == false ? item['sku'] : '—'}'
-                      ' · threshold ${asInt(item['lowStockThreshold'])}',
-                      maxLines: 1,
+                  ),
+                  const SizedBox(width: 8),
+                  StatusPill(label: status),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'SKU ${item['sku']?.toString().isEmpty == false ? item['sku'] : '—'}'
+                ' · threshold ${asInt(item['lowStockThreshold'])}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.blueGrey.shade600,
+                  fontSize: 11.5,
+                ),
+              ),
+              if (badges.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final badge in badges)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest.withValues(
+                            alpha: 0.45,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          badge,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.blueGrey.shade700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      [
+                        '${asInt(item['availableQuantity'])} available',
+                        '${asInt(item['stockQuantity'])} on hand',
+                        'Platform ${asInt(item['platformStock'])}',
+                        if (listings > 0) 'Offers ${asInt(item['listingStock'])}',
+                      ].join(' · '),
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.blueGrey.shade600,
-                        fontSize: 11.5,
+                        fontSize: 11,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    '${asInt(item['stockQuantity'])} units',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                    ),
                   ),
-                  const SizedBox(height: 3),
-                  StatusPill(label: status),
+                  const Icon(Icons.chevron_right_rounded, size: 20),
                 ],
               ),
             ],

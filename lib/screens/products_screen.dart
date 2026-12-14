@@ -584,6 +584,16 @@ class _ProductDetailsState extends State<_ProductDetails> {
   }
 
   Future<void> _updateQuantity() async {
+    if (widget.product['hasVariants'] == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This product has variants. Update variant stock from Inventory.',
+          ),
+        ),
+      );
+      return;
+    }
     final controller = TextEditingController(
       text: asInt(widget.product['quantity']).toString(),
     );

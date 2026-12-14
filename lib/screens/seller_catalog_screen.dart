@@ -216,23 +216,53 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
   }
 
   Future<void> _editListing(Map<String, dynamic> listing) async {
-    final product = asJsonMap(listing['productId']);
-    if (product.isEmpty) {
+    var product = asJsonMap(listing['productId']);
+    final productId = product['_id']?.toString() ?? '';
+    if (productId.isEmpty) {
       _message(
         'The shared product could not be loaded. Refresh your listings.',
       );
       return;
     }
-    final createdByCurrentStore = listing['createdByCurrentStore'] == true;
+    var currentListing = listing;
+    var createdByCurrentStore = listing['createdByCurrentStore'] == true;
+    var canEditProduct = false;
+    var reviewStatus = product['reviewStatus']?.toString() ?? '';
+    var reviewNote = product['reviewNote']?.toString() ?? '';
     Map<String, dynamic> editRequest = {};
-    if (!createdByCurrentStore && product['_id'] != null) {
+    try {
+      // Load the full catalog product so every category-defined shared field
+      // (including custom attributes) is available in the edit wizard; listing
+      // rows only populate a compact product projection.
+      final context = asJsonMap(
+        await widget.session.api.get(
+          '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}',
+        ),
+      );
+      if (context['product'] is Map) {
+        product = asJsonMap(context['product']);
+      }
+      if (context['listing'] is Map && (context['listing'] as Map).isNotEmpty) {
+        currentListing = asJsonMap(context['listing']);
+      }
+      if (context.containsKey('createdByCurrentStore')) {
+        createdByCurrentStore = context['createdByCurrentStore'] == true;
+      }
+      canEditProduct = context['canEditProduct'] == true;
+      reviewStatus = context['reviewStatus']?.toString() ?? reviewStatus;
+      reviewNote = context['reviewNote']?.toString() ?? reviewNote;
+    } on ApiException {
+      // Keep the catalog usable with the compact listing payload if the
+      // detail lookup fails.
+    }
+    if (!createdByCurrentStore) {
       try {
-        final context = asJsonMap(
+        final requestContext = asJsonMap(
           await widget.session.api.get(
-            '/api/sellers/me/catalog/products/${Uri.encodeComponent(product['_id'].toString())}/edit-request',
+            '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}/edit-request',
           ),
         );
-        editRequest = asJsonMap(context['request']);
+        editRequest = asJsonMap(requestContext['request']);
       } on ApiException {
         // Keep store offer management usable if the shared product cannot be requested.
       }
@@ -241,10 +271,13 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       {
         'found': true,
         'product': product,
-        'listing': listing,
+        'listing': currentListing,
         'alreadyListed': true,
         'canList': product['status'] == 'active',
         'createdByCurrentStore': createdByCurrentStore,
+        'canEditProduct': canEditProduct,
+        'reviewStatus': reviewStatus,
+        'reviewNote': reviewNote,
         'editRequest': editRequest,
       },
       barcode: product['productCode'] is Map
@@ -309,7 +342,10 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       if (query.isEmpty) return true;
       final product = asJsonMap(listing['productId']);
       final name = product['name']?.toString().toLowerCase() ?? '';
-      final sku = listing['sku']?.toString().toLowerCase() ?? '';
+      final sku = [
+        listing['sellerSku']?.toString() ?? '',
+        product['sku']?.toString() ?? '',
+      ].join(' ').toLowerCase();
       final brand =
           asJsonMap(product['brand'])['name']?.toString().toLowerCase() ?? '';
       return name.contains(query) ||
@@ -550,6 +586,7 @@ class _SellerListingCard extends StatelessWidget {
     final variants = listing['variants'] is List
         ? listing['variants'] as List
         : const [];
+    final reviewStatus = product['reviewStatus']?.toString() ?? 'approved';
     final stock = variants.isNotEmpty
         ? '${variants.length} variant offer(s)'
         : '${formatMoney(listing['price'])} · ${asInt(listing['quantity']) - asInt(listing['reserved'])} available';
@@ -576,6 +613,32 @@ class _SellerListingCard extends StatelessWidget {
                 ),
               ],
             ),
+            if (reviewStatus == 'pending_review' ||
+                reviewStatus == 'changes_requested') ...[
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (reviewStatus == 'pending_review'
+                          ? Colors.amber
+                          : Colors.deepOrange)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  reviewStatus == 'pending_review'
+                      ? 'Awaiting admin approval'
+                      : 'Admin requested changes',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: reviewStatus == 'pending_review'
+                        ? Colors.amber.shade900
+                        : Colors.deepOrange.shade800,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 6),
             Text(
               stock,
@@ -1090,6 +1153,18 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       final editRequest = asJsonMap(_lookup['editRequest']);
       _editRequestStatus = editRequest['status']?.toString() ?? '';
       _editRequestNote = editRequest['reviewNote']?.toString() ?? '';
+      if (_editRequestStatus.isEmpty) {
+        _editRequestStatus = _lookup['reviewStatus']?.toString() ?? '';
+      }
+      if (_editRequestStatus.isEmpty) {
+        _editRequestStatus = product['reviewStatus']?.toString() ?? '';
+      }
+      if (_editRequestNote.isEmpty) {
+        _editRequestNote = _lookup['reviewNote']?.toString() ?? '';
+      }
+      if (_editRequestNote.isEmpty) {
+        _editRequestNote = product['reviewNote']?.toString() ?? '';
+      }
       final category = product['categoryId'];
       _categoryId = category is Map
           ? asJsonMap(category)['_id']?.toString()
@@ -1830,18 +1905,28 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                 return next;
               }).toList()
             : null;
-        await widget.session.api.post(
-          '/api/sellers/me/catalog/products/${Uri.encodeComponent(_product['_id']?.toString() ?? '')}/edit-request',
-          body: {
-            'changes': {
-              'hasVariants': _hasVariants,
-              if (_hasVariants) 'variants': variants,
-              if (!_hasVariants && rootProductCode.isNotEmpty)
-                'productCode': rootProductCode,
-              ..._productValues,
-            },
-          },
-        );
+        final changes = <String, dynamic>{
+          'hasVariants': _hasVariants,
+          if (_hasVariants) 'variants': variants,
+          if (!_hasVariants && rootProductCode.isNotEmpty)
+            'productCode': rootProductCode,
+          ..._productValues,
+        };
+        final productId = _product['_id']?.toString() ?? '';
+        if (_lookup['createdByCurrentStore'] == true) {
+          // Products introduced by this store: saving the shared fields sends
+          // the product back to the admin review queue through the seller
+          // catalog-product endpoint.
+          await widget.session.api.patch(
+            '/api/sellers/me/catalog-products/${Uri.encodeComponent(productId)}',
+            body: {...changes, 'categoryId': _categoryId},
+          );
+        } else {
+          await widget.session.api.post(
+            '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}/edit-request',
+            body: {'changes': changes},
+          );
+        }
       } else if (_found) {
         final variants = _hasVariants
             ? _variantOffers.entries
@@ -1944,7 +2029,9 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           SnackBar(
             content: Text(
               _found && _requestingSharedEdit
-                  ? 'Product edit request sent to the admin.'
+                  ? (_lookup['createdByCurrentStore'] == true
+                        ? 'Product details sent to the admin for review.'
+                        : 'Product edit request sent to the admin.')
                   : _found
                   ? 'Your store offer was saved.'
                   : 'Product and store offer created.',
@@ -2098,6 +2185,18 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                         ? 'Revise your edit request'
                         : 'Suggest a product edit',
                   ),
+                ),
+              if (!_requestingSharedEdit &&
+                  _lookup['createdByCurrentStore'] == true &&
+                  (_lookup['canEditProduct'] == true ||
+                      _editRequestStatus == 'changes_requested'))
+                OutlinedButton.icon(
+                  onPressed: () => setState(() {
+                    _requestingSharedEdit = true;
+                    _formStep = 0;
+                  }),
+                  icon: const Icon(Icons.edit_note_rounded),
+                  label: const Text('Update product details'),
                 ),
               if (_requestingSharedEdit) ...[
                 if (_editRequestStatus == 'pending_review')
@@ -3183,7 +3282,11 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                     ? 'Saving…'
                     : isLast
                     ? _requestingSharedEdit
-                          ? (_editRequestStatus == 'changes_requested'
+                          ? (_lookup['createdByCurrentStore'] == true
+                                ? (_editRequestStatus == 'changes_requested'
+                                      ? 'Resubmit updates'
+                                      : 'Submit updates for review')
+                                : _editRequestStatus == 'changes_requested'
                                 ? 'Resubmit edit request'
                                 : 'Send edit request')
                           : _found
@@ -3212,7 +3315,9 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           _saving
               ? 'Saving…'
               : _requestingSharedEdit
-              ? (_editRequestStatus == 'changes_requested'
+              ? (_lookup['createdByCurrentStore'] == true
+                    ? 'Submit updates for review'
+                    : _editRequestStatus == 'changes_requested'
                     ? 'Resubmit edit request'
                     : 'Send edit request for review')
               : _lookup['alreadyListed'] == true
