@@ -17,6 +17,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _businessNameController = TextEditingController();
   bool _hidePassword = true;
@@ -43,6 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _phoneController.dispose();
     _passwordController.dispose();
     _businessNameController.dispose();
     super.dispose();
@@ -56,6 +58,7 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _emailController.text,
         password: _passwordController.text,
         businessName: _businessNameController.text,
+        phone: _phoneController.text.trim(),
       );
     } else {
       await widget.session.login(
@@ -187,6 +190,29 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 14),
                       if (_isSigningUp) ...[
+                        TextFormField(
+                          controller: _phoneController,
+                          keyboardType: TextInputType.phone,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.telephoneNumber],
+                          decoration: InputDecoration(
+                            labelText: _tr('auth.phone'),
+                            hintText: '+237 6XX XXX XXX',
+                            prefixIcon: const Icon(Icons.phone_outlined),
+                          ),
+                          validator: (value) {
+                            final digits =
+                                (value ?? '').replaceAll(RegExp(r'\D'), '');
+                            if (digits.isEmpty) {
+                              return _tr('auth.enterPhone');
+                            }
+                            if (digits.length < 6 || digits.length > 15) {
+                              return _tr('auth.enterValidPhone');
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
                         TextFormField(
                           controller: _businessNameController,
                           textCapitalization: TextCapitalization.words,

@@ -45,9 +45,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
   String? _error;
   String _status = 'draft';
 
-  final _name = TextEditingController();
-  final _countryCode = TextEditingController(text: '+237');
-  final _phone = TextEditingController();
   final _businessName = TextEditingController();
   final _legalName = TextEditingController();
   final _storePhone = TextEditingController(text: '+237');
@@ -78,9 +75,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
   @override
   void dispose() {
     for (final controller in [
-      _name,
-      _countryCode,
-      _phone,
       _businessName,
       _legalName,
       _storePhone,
@@ -131,9 +125,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
     final store = data['store'] is Map
         ? Map<String, dynamic>.from(data['store'] as Map)
         : <String, dynamic>{};
-    final phone = user['phone'] is Map
-        ? Map<String, dynamic>.from(user['phone'] as Map)
-        : <String, dynamic>{};
     final pickup = store['pickupAddress'] is Map
         ? Map<String, dynamic>.from(store['pickupAddress'] as Map)
         : <String, dynamic>{};
@@ -143,9 +134,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
 
     setState(() {
       _locale = normalizeLocale(user['language']?.toString());
-      _name.text = user['name']?.toString() ?? '';
-      _countryCode.text = phone['countryCode']?.toString() ?? '+237';
-      _phone.text = phone['number']?.toString() ?? '';
       _businessName.text = store['businessName']?.toString() ?? '';
       _legalName.text = store['legalName']?.toString() ?? '';
       _storePhone.text = store['phone']?.toString() ?? '+237';
@@ -176,10 +164,10 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
         _pending = _status != 'approved';
       } else {
         _done = false;
-        // A store with all fields filled but not yet approved (for example a
-        // rejected legacy application) must stay editable: land on the last
-        // step instead of showing the completion screen.
-        _step = currentStep >= 4 ? 3 : currentStep.clamp(1, 3);
+        // Account details are collected at signup. Onboarding renders Store as
+        // step 1 and Payment as step 2; a store with all fields filled but not
+        // yet approved stays editable on Payment.
+        _step = currentStep >= 3 ? 2 : 1;
       }
     });
   }
@@ -200,15 +188,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
       // Non-fatal: the onboarding screen still uses the chosen language.
     }
   }
-
-  Map<String, dynamic> _accountPayload() => {
-    'name': _name.text.trim(),
-    'phone': {
-      'countryCode': _countryCode.text.trim(),
-      'number': _phone.text.trim(),
-    },
-    'language': _locale,
-  };
 
   Map<String, dynamic> _storePayload() => {
     'businessName': _businessName.text.trim(),
@@ -242,25 +221,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
     'phone': _payoutPhone.text.trim(),
     'operator': _operator,
   };
-
-  Future<bool> _saveAccount() async {
-    if (_name.text.trim().isEmpty ||
-        _phone.text.replaceAll(RegExp(r'\D'), '').length < 6) {
-      setState(() => _error = _tr('seller.error.account'));
-      return false;
-    }
-    try {
-      final raw = await widget.session.api.patch(
-        '/api/sellers/onboarding/account',
-        body: _accountPayload(),
-      );
-      if (raw is Map<String, dynamic>) _hydrate(raw);
-      return true;
-    } on ApiException catch (exception) {
-      if (mounted) setState(() => _error = exception.message);
-      return false;
-    }
-  }
 
   Future<bool> _saveStore() async {
     if (_businessName.text.trim().isEmpty ||
@@ -310,10 +270,9 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
       _error = null;
     });
     try {
-      if (_step == 1 && await _saveAccount()) {
+      // Step 1 is Store details; the Payment step submits the application.
+      if (_step == 1 && await _saveStore()) {
         setState(() => _step = 2);
-      } else if (_step == 2 && await _saveStore()) {
-        setState(() => _step = 3);
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -425,13 +384,20 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                       ),
                     ],
                   ),
+                  if ((widget.session.user?.email ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '${_tr('seller.account.signedInAs')} ${widget.session.user!.email}',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Colors.blueGrey.shade600,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   _stepIndicator(colors),
                   const SizedBox(height: 16),
                   Text(
                     _step == 1
-                        ? _tr('seller.step.accountHint')
-                        : _step == 2
                         ? _tr('seller.step.storeHint')
                         : _tr('seller.step.paymentHint'),
                     style: Theme.of(context).textTheme.bodySmall,
@@ -461,11 +427,7 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                       ),
                       borderRadius: BorderRadius.circular(18),
                     ),
-                    child: _step == 1
-                        ? _accountStep()
-                        : _step == 2
-                        ? _storeStep()
-                        : _paymentStep(),
+                    child: _step == 1 ? _storeStep() : _paymentStep(),
                   ),
                   const SizedBox(height: 16),
                   Row(
@@ -483,7 +445,7 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                       FilledButton(
                         onPressed: _saving
                             ? null
-                            : _step < 3
+                            : _step < 2
                             ? _next
                             : _submit,
                         style: FilledButton.styleFrom(
@@ -497,10 +459,10 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
                         ),
                         child: Text(
                           _saving
-                              ? (_step < 3
+                              ? (_step < 2
                                     ? _tr('common.saving')
                                     : _tr('seller.submitting'))
-                              : (_step < 3
+                              : (_step < 2
                                     ? _tr('common.continue')
                                     : _tr('seller.submit')),
                         ),
@@ -524,7 +486,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
 
   Widget _stepIndicator(ColorScheme colors) {
     final labels = [
-      _tr('seller.step.account'),
       _tr('seller.step.store'),
       _tr('seller.step.payment'),
     ];
@@ -578,72 +539,6 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
             ],
           ),
         ],
-      ],
-    );
-  }
-
-  Widget _accountStep() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TextField(
-          controller: _name,
-          textCapitalization: TextCapitalization.words,
-          decoration: _decoration(_tr('seller.account.fullName')),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            SizedBox(
-              width: 92,
-              child: TextField(
-                controller: _countryCode,
-                keyboardType: TextInputType.phone,
-                decoration: _decoration('+237'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: _decoration(_tr('seller.account.phone')),
-              ),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            _tr('seller.account.phoneHint'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _storeEmail,
-          readOnly: true,
-          decoration: _decoration(_tr('seller.account.email')),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            _tr('seller.account.emailHint'),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-        const SizedBox(height: 10),
-        DropdownButtonFormField<String>(
-          initialValue: _locale,
-          decoration: _decoration(_tr('seller.account.language')),
-          items: [
-            DropdownMenuItem(value: 'en', child: Text(_tr('common.english'))),
-            DropdownMenuItem(value: 'fr', child: Text(_tr('common.french'))),
-          ],
-          onChanged: (value) {
-            if (value != null) _switchLocale(value);
-          },
-        ),
       ],
     );
   }
@@ -845,7 +740,7 @@ class _SellerOnboardingScreenState extends State<SellerOnboardingScreen> {
               ),
               const SizedBox(height: 8),
               _reviewRow(_tr('seller.store.businessName'), _businessName.text),
-              _reviewRow(_tr('seller.account.fullName'), _name.text),
+              _reviewRow(_tr('seller.store.legalName'), _legalName.text),
               _reviewRow(
                 _tr('seller.store.deliveryRegions'),
                 _deliveryRegions.text,

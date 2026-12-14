@@ -104,6 +104,7 @@ class AdminSession extends ChangeNotifier {
     required String email,
     required String password,
     required String businessName,
+    required String phone,
   }) async {
     api.setAudience('admin');
     busy = true;
@@ -117,6 +118,7 @@ class AdminSession extends ChangeNotifier {
           'email': email.trim().toLowerCase(),
           'password': password,
           'businessName': businessName.trim(),
+          'phone': phone.trim(),
         },
       );
       if (data is! Map || data['token'] is! String || data['user'] is! Map) {
