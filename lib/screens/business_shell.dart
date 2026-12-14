@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../services/admin_session.dart';
 import '../services/api_client.dart';
 import '../widgets/admin_widgets.dart';
+import '../i18n/i18n.dart';
 import '../navigation/admin_nav_generated.dart';
 import '../navigation/admin_nav_icons.dart';
 import 'seller_orders_screen.dart';
+import 'seller_onboarding_screen.dart';
 import 'cms_hero_screen.dart';
 import 'cms_pages_screen.dart';
 import 'cms_seo_screen.dart';
@@ -145,6 +147,23 @@ class _BusinessShellState extends State<BusinessShell> {
     await _loadSellerContext();
   }
 
+  Future<void> _startSellerOnboarding() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SellerOnboardingScreen(
+          session: widget.session,
+          onCompleted: () async {
+            await widget.session.refreshUser();
+            await _loadSellerContext();
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await widget.session.refreshUser();
+    await _loadSellerContext();
+  }
+
   Future<void> _createStore() async {
     final controller = TextEditingController();
     final name = await showDialog<String>(
@@ -220,7 +239,7 @@ class _BusinessShellState extends State<BusinessShell> {
             ),
             SellerStoresScreen(session: widget.session),
             SellerRequestsScreen(session: widget.session),
-            _AccountScreen(session: widget.session),
+            _AccountScreen(session: widget.session, onStartOnboarding: _startSellerOnboarding),
             StoreContentScreen(
               key: ValueKey('store-content-${widget.session.sellerStoreId}'),
               session: widget.session,
@@ -282,7 +301,7 @@ class _BusinessShellState extends State<BusinessShell> {
               seller: _seller,
               onSellerChanged: _sellerUpdated,
             ),
-            _AccountScreen(session: widget.session, seller: _seller),
+            _AccountScreen(session: widget.session, seller: _seller, onStartOnboarding: _startSellerOnboarding),
           ]
         : sellerSuspended
         ? <Widget>[
@@ -297,7 +316,7 @@ class _BusinessShellState extends State<BusinessShell> {
               key: ValueKey('orders-${widget.session.sellerStoreId}'),
               session: widget.session,
             ),
-            _AccountScreen(session: widget.session, seller: _seller),
+            _AccountScreen(session: widget.session, seller: _seller, onStartOnboarding: _startSellerOnboarding),
           ]
         : <Widget>[
             DashboardScreen(
@@ -315,7 +334,7 @@ class _BusinessShellState extends State<BusinessShell> {
               key: ValueKey('orders-${widget.session.sellerStoreId}'),
               session: widget.session,
             ),
-            _AccountScreen(session: widget.session, seller: _seller),
+            _AccountScreen(session: widget.session, seller: _seller, onStartOnboarding: _startSellerOnboarding),
             StoreContentScreen(
               key: ValueKey('store-content-${widget.session.sellerStoreId}'),
               session: widget.session,
@@ -1257,99 +1276,225 @@ IconData _iconData(Widget icon) {
 }
 
 class _AccountScreen extends StatelessWidget {
-  const _AccountScreen({required this.session, this.seller});
+  const _AccountScreen({
+    required this.session,
+    this.seller,
+    this.onStartOnboarding,
+  });
 
   final AdminSession session;
   final Map<String, dynamic>? seller;
+  final VoidCallback? onStartOnboarding;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final user = session.user;
     final role = user?.role ?? 'user';
     final isAdmin = role == 'admin';
+    final locale = normalizeLocale(user?.language);
+    final status = seller?['status']?.toString() ?? '';
+    final sellerApproved = status == 'approved' || status == 'suspended';
+    final needsOnboarding =
+        !isAdmin &&
+        (role == 'customer' || (role == 'seller' && !sellerApproved));
+    final statusLabel = status.isEmpty
+        ? tr(locale, 'seller.status.draft')
+        : tr(locale, 'seller.status.$status', fallback: status);
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer,
-                  child: Icon(
-                    isAdmin ? Icons.person_rounded : Icons.storefront_rounded,
-                    size: 34,
-                    color: Theme.of(context).colorScheme.primary,
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 34,
+                backgroundColor: colors.primaryContainer,
+                child: Icon(
+                  isAdmin ? Icons.person_rounded : Icons.storefront_rounded,
+                  size: 34,
+                  color: colors.primary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                seller?['businessName']?.toString() ??
+                    user?.name ??
+                    'Account',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(user?.email ?? ''),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  role.toUpperCase(),
+                  style: TextStyle(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    letterSpacing: 0.8,
                   ),
                 ),
-                const SizedBox(height: 14),
+              ),
+            ],
+          ),
+        ),
+        if (!isAdmin && (status.isNotEmpty || needsOnboarding)) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.storefront_outlined, color: colors.primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        seller?['businessName']?.toString() ??
+                            tr(locale, 'seller.title'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        status.isEmpty
+                            ? tr(locale, 'seller.status.draft')
+                            : statusLabel,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (needsOnboarding) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  seller?['businessName']?.toString() ??
-                      user?.name ??
-                      'Account',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  tr(locale, 'seller.cta'),
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const SizedBox(height: 4),
-                Text(user?.email ?? ''),
+                Text(
+                  tr(locale, 'seller.ctaSubtitle'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    role.toUpperCase(),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 11,
-                      letterSpacing: 0.8,
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onStartOnboarding,
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: Text(
+                      role == 'customer'
+                          ? tr(locale, 'seller.apply')
+                          : tr(locale, 'common.continue'),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-        ),
-        if (!isAdmin) ...[
+        ],
+        if (isAdmin) ...[
           const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.storefront_outlined),
-              title: Text(seller?['businessName']?.toString() ?? 'Store setup'),
-              subtitle: Text(
-                'Store status: ${seller?['status']?.toString() ?? 'not set up'}',
-              ),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-        ] else ...[
-          const SizedBox(height: 12),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.verified_user_outlined),
-              title: Text('Administrator access'),
-              subtitle: Text('Platform-wide business management.'),
+            child: Row(
+              children: [
+                Icon(Icons.verified_user_outlined, color: colors.primary),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Text(
+                    'Administrator access - platform-wide business management.',
+                  ),
+                ),
+              ],
             ),
           ),
         ],
         const SizedBox(height: 12),
-        OutlinedButton.icon(
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.3),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(locale, 'support.title'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr(locale, 'support.body'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                tr(locale, 'support.emailLabel'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: colors.primary,
+                ),
+              ),
+              Text(tr(locale, 'common.supportEmail')),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        TextButton.icon(
           onPressed: session.signOut,
           icon: const Icon(Icons.logout_rounded),
-          label: const Text('Sign out'),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: const Color(0xFFB42318),
-            side: const BorderSide(color: Color(0xFFF1C5C2)),
-            padding: const EdgeInsets.symmetric(vertical: 15),
+          label: Text(tr(locale, 'common.cancel').isEmpty ? 'Sign out' : 'Sign out'),
+          style: TextButton.styleFrom(
+            foregroundColor: colors.error,
+            padding: const EdgeInsets.symmetric(vertical: 14),
           ),
         ),
       ],

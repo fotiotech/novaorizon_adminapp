@@ -181,6 +181,14 @@ class AdminSession extends ChangeNotifier {
     }
   }
 
+  /// Replaces the stored bearer token (used after a role upgrade such as
+  /// completing seller onboarding) and refreshes the signed-in user.
+  Future<void> applyToken(String token) async {
+    api.setToken(token);
+    await storage.write(token);
+    await refreshUser();
+  }
+
   Future<void> selectSellerStore(String? storeId) async {
     sellerStoreId = storeId;
     api.setSellerStoreId(storeId);
