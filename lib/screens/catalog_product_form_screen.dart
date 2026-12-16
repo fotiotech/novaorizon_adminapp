@@ -7,17 +7,29 @@ import '../widgets/admin_widgets.dart';
 import '../widgets/rich_text_editor.dart';
 import 'catalog_category_selection_screen.dart';
 
+/// Which API and submit path the shared admin product form should use.
+/// Sellers use the same product form as admins; store offers are managed in
+/// the dedicated seller offer form after the master product exists.
+enum CatalogProductFormMode {
+  admin,
+  sellerCreate,
+  sellerEditOwn,
+  sellerEditRequest,
+}
+
 class CatalogProductFormScreen extends StatefulWidget {
   const CatalogProductFormScreen({
     super.key,
     required this.session,
     this.product,
     this.initialCategoryId,
+    this.mode = CatalogProductFormMode.admin,
   });
 
   final AdminSession session;
   final Map<String, dynamic>? product;
   final String? initialCategoryId;
+  final CatalogProductFormMode mode;
 
   @override
   State<CatalogProductFormScreen> createState() =>
@@ -25,6 +37,13 @@ class CatalogProductFormScreen extends StatefulWidget {
 }
 
 class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
+  bool get _isSeller => widget.mode != CatalogProductFormMode.admin;
+  bool get _sellerCreate => widget.mode == CatalogProductFormMode.sellerCreate;
+  bool get _sellerOwnedEdit =>
+      widget.mode == CatalogProductFormMode.sellerEditOwn;
+  bool get _sellerEditRequest =>
+      widget.mode == CatalogProductFormMode.sellerEditRequest;
+
   final _formKey = GlobalKey<FormState>();
   final String _uploadInstanceId =
       'adminapp-${DateTime.now().microsecondsSinceEpoch}';
@@ -164,15 +183,24 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
 
   Future<void> _load() async {
     try {
+      final productId = widget.product?['_id']?.toString() ?? '';
+      final productPath = _sellerOwnedEdit
+          ? '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}'
+          : _sellerEditRequest
+          ? '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}/edit-request'
+          : '/api/products/${Uri.encodeComponent(productId)}';
       final results = await Future.wait<dynamic>([
-        widget.session.api.get('/api/categories/tree'),
-        widget.session.api.get('/api/brands'),
-        widget.session.api.get('/api/carriers'),
+        widget.session.api.get(
+          _isSeller ? '/api/catalog/categories/tree' : '/api/categories/tree',
+        ),
+        widget.session.api.get(
+          _isSeller ? '/api/catalog/brands' : '/api/brands',
+        ),
+        widget.session.api.get(
+          _isSeller ? '/api/sellers/me/carriers' : '/api/carriers',
+        ),
         widget.session.api.get('/api/units'),
-        if (_isEdit)
-          widget.session.api.get(
-            '/api/products/${Uri.encodeComponent(widget.product!['_id'].toString())}',
-          ),
+        if (_isEdit) widget.session.api.get(productPath),
       ]);
       if (!mounted) return;
       setState(() {
@@ -184,7 +212,23 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
         _units = _maps(results[3]);
       });
       if (_isEdit) {
-        final product = asJsonMap(results[4]);
+        Map<String, dynamic> product;
+        Map<String, dynamic> changes = {};
+        if (_sellerEditRequest) {
+          final wrapper = asJsonMap(results[4]);
+          product = asJsonMap(wrapper['product']);
+          changes = asJsonMap(asJsonMap(wrapper['request'])['changes']);
+        } else if (_sellerOwnedEdit) {
+          final wrapper = asJsonMap(results[4]);
+          if (wrapper['canEditProduct'] == false) {
+            throw const ApiException(
+              'This product is not waiting for an edit from your store.',
+            );
+          }
+          product = asJsonMap(wrapper['product']);
+        } else {
+          product = asJsonMap(results[4]);
+        }
         final category = product['categoryId'];
         final categoryId = category is Map
             ? asJsonMap(category)['_id']?.toString()
@@ -204,6 +248,16 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
         _status = _normalizeStatus(product['status']);
         _loadedHasVariants = product['hasVariants'] == true;
         _existingVariants = _maps(product['variants']);
+        if (changes.isNotEmpty) {
+          _values.addAll(changes);
+          if (changes['variants'] is List) {
+            _existingVariants = _maps(changes['variants']);
+            _loadedHasVariants =
+                changes['hasVariants'] == true || _existingVariants.isNotEmpty;
+          } else if (changes.containsKey('hasVariants')) {
+            _loadedHasVariants = changes['hasVariants'] == true;
+          }
+        }
         if (categoryId != null) await _loadAttributeSets(categoryId);
       } else if (_categoryId != null) {
         await _loadAttributeSets(_categoryId!);
@@ -245,7 +299,9 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     });
     try {
       final data = await widget.session.api.get(
-        '/api/categories/${Uri.encodeComponent(categoryId)}/attribute-sets',
+        _isSeller
+            ? '/api/catalog/categories/${Uri.encodeComponent(categoryId)}/attribute-sets'
+            : '/api/categories/${Uri.encodeComponent(categoryId)}/attribute-sets',
       );
       if (!mounted) return;
       final sets = _maps(data)
@@ -489,6 +545,10 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       final groupCode = field['_groupCode']?.toString().toLowerCase() ?? '';
       final code = _code(field).toLowerCase();
       if (_isCategoryAttribute(field)) return false;
+      if (_isSeller &&
+          (code == 'relatedproducts' || groupCode == 'productrelationships')) {
+        return false;
+      }
       if (field['isOffer'] == true ||
           code == 'offerids' ||
           code == 'offers' ||
@@ -525,6 +585,10 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     return _maps(group['attributes']).where((field) {
       final code = _code(field).toLowerCase();
       if (_isCategoryAttribute(field)) return false;
+      if (_isSeller &&
+          (code == 'relatedproducts' || groupCode == 'productrelationships')) {
+        return false;
+      }
       if (field['isOffer'] == true ||
           code == 'offerids' ||
           code == 'offers' ||
@@ -597,6 +661,40 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     if (_step < _stepCount - 1) setState(() => _step++);
   }
 
+  Map<String, dynamic> _sellerCreatePayload(Map<String, dynamic> payload) {
+    final values = Map<String, dynamic>.from(payload)
+      ..remove('_id')
+      ..remove('status');
+    final brandRaw = values['brand'] ?? values['brandId'];
+    final brandId = brandRaw is Map
+        ? asJsonMap(brandRaw)['_id']?.toString()
+        : brandRaw?.toString();
+    final productCodeRaw = values['productCode'];
+    final typeValue = values['type']?.toString() ?? '';
+    final codeValue = values['value']?.toString() ?? '';
+    final productCode = productCodeRaw is Map
+        ? Map<String, dynamic>.from(asJsonMap(productCodeRaw))
+        : (typeValue.isNotEmpty && codeValue.isNotEmpty
+              ? {'type': typeValue, 'value': codeValue}
+              : null);
+    final imagesRaw = values['images'];
+    return {
+      'name': values['name']?.toString() ?? '',
+      'categoryId': _categoryId,
+      'brandId': brandId ?? '',
+      'productCode': productCode,
+      'images': imagesRaw is List
+          ? imagesRaw.map((image) => image.toString()).toList()
+          : <String>[],
+      'description': values['description']?.toString() ?? '',
+      'shortDescription': values['shortDescription']?.toString() ?? '',
+      'hasVariants': _hasVariants,
+      'productAttributes': values,
+      'variants': values['variants'],
+      'createOffer': false,
+    };
+  }
+
   Future<void> _save() async {
     if (_categoryId == null) {
       _message('Choose a category first.');
@@ -619,9 +717,9 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     final payload = <String, dynamic>{
       ..._values,
       'categoryId': _categoryId,
-      'status': _status,
+      if (!_isSeller) 'status': _status,
       'hasVariants': _hasVariants,
-      if (_isEdit) '_id': widget.product!['_id'].toString(),
+      if (_isEdit && !_isSeller) '_id': widget.product!['_id'].toString(),
     };
     if (_hasVariants) {
       final combinations = _combinations();
@@ -651,16 +749,46 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       payload.remove('variantValues');
     }
     try {
-      if (_isEdit) {
+      if (_isSeller) {
+        if (_sellerCreate) {
+          // Master product first: the store offer is added afterwards from
+          // the dedicated "Your offer" form.
+          final response = await widget.session.api.post(
+            '/api/sellers/me/catalog-products',
+            body: _sellerCreatePayload(payload),
+          );
+          final product = asJsonMap(asJsonMap(response)['product'] ?? response);
+          final id = product['_id']?.toString() ?? '';
+          if (!mounted) return;
+          Navigator.of(context).pop(id);
+        } else if (_sellerEditRequest) {
+          final changes = Map<String, dynamic>.from(payload)..remove('_id');
+          await widget.session.api.post(
+            '/api/sellers/me/catalog/products/${Uri.encodeComponent(widget.product!['_id'].toString())}/edit-request',
+            body: {'changes': changes},
+          );
+          if (!mounted) return;
+          Navigator.of(context).pop(true);
+        } else {
+          await widget.session.api.patch(
+            '/api/sellers/me/catalog-products/${Uri.encodeComponent(widget.product!['_id'].toString())}',
+            body: payload,
+          );
+          if (!mounted) return;
+          Navigator.of(context).pop(true);
+        }
+      } else if (_isEdit) {
         await widget.session.api.patch(
           '/api/products/${Uri.encodeComponent(widget.product!['_id'].toString())}',
           body: payload,
         );
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
       } else {
         await widget.session.api.post('/api/products', body: payload);
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
       }
-      if (!mounted) return;
-      Navigator.of(context).pop(true);
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
@@ -752,10 +880,12 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
             style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           subtitle: const Text('Category defines this product’s fields.'),
-          trailing: TextButton(
-            onPressed: _saving ? null : _changeCategory,
-            child: Text(_categoryId == null ? 'Choose' : 'Change'),
-          ),
+          trailing: _isSeller && !_sellerCreate
+              ? null
+              : TextButton(
+                  onPressed: _saving ? null : _changeCategory,
+                  child: Text(_categoryId == null ? 'Choose' : 'Change'),
+                ),
         ),
       ),
     );
@@ -764,7 +894,10 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
   Future<void> _changeCategory() async {
     final selected = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => CatalogCategorySelectionScreen(session: widget.session),
+        builder: (_) => CatalogCategorySelectionScreen(
+          session: widget.session,
+          sellerMode: _isSeller,
+        ),
       ),
     );
     if (selected == null || selected == _categoryId || !mounted) return;

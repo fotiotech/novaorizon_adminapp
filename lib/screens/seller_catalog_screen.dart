@@ -185,9 +185,8 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
     Map<String, dynamic> lookup, {
     String barcode = '',
   }) async {
-    String? initialCategoryId;
     if (lookup['found'] != true) {
-      initialCategoryId = await Navigator.of(context).push<String>(
+      final initialCategoryId = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           builder: (_) => CatalogCategorySelectionScreen(
             session: widget.session,
@@ -196,6 +195,54 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
         ),
       );
       if (!mounted || initialCategoryId == null) return;
+      // Step 1: create the master catalog product with the shared admin
+      // product form. No store offer fields are shown there.
+      final created = await Navigator.of(context).push<dynamic>(
+        MaterialPageRoute(
+          builder: (_) => CatalogProductFormScreen(
+            session: widget.session,
+            initialCategoryId: initialCategoryId,
+            mode: CatalogProductFormMode.sellerCreate,
+          ),
+        ),
+      );
+      if (!mounted || created is! String || created.isEmpty) return;
+      // Step 2: the master product now exists; open the dedicated "Your
+      // offer" form for the store-specific isOffer fields.
+      try {
+        final contextData = asJsonMap(
+          await widget.session.api.get(
+            '/api/sellers/me/catalog/products/${Uri.encodeComponent(created)}',
+          ),
+        );
+        if (!mounted) return;
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => _SellerProductForm(
+              session: widget.session,
+              brands: _brands,
+              categories: _categories,
+              carriers: _carriers,
+              units: _units,
+              lookup: {
+                ...contextData,
+                'found': true,
+                'product': asJsonMap(contextData['product']),
+                'listing': asJsonMap(contextData['listing']),
+                'alreadyListed': contextData['alreadyListed'] == true,
+              },
+              barcode: barcode,
+              barcodeType: _barcodeType,
+              initialCategoryId: initialCategoryId,
+              offerOnly: true,
+            ),
+          ),
+        );
+      } on ApiException catch (exception) {
+        _message(exception.message);
+      }
+      if (mounted) await _load();
+      return;
     }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -208,7 +255,8 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
           lookup: lookup,
           barcode: barcode,
           barcodeType: _barcodeType,
-          initialCategoryId: initialCategoryId,
+          initialCategoryId: null,
+          offerOnly: true,
         ),
       ),
     );
@@ -226,14 +274,15 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
     }
     var currentListing = listing;
     var createdByCurrentStore = listing['createdByCurrentStore'] == true;
+    var canList = true;
     var canEditProduct = false;
     var reviewStatus = product['reviewStatus']?.toString() ?? '';
     var reviewNote = product['reviewNote']?.toString() ?? '';
     Map<String, dynamic> editRequest = {};
     try {
-      // Load the full catalog product so every category-defined shared field
-      // (including custom attributes) is available in the edit wizard; listing
-      // rows only populate a compact product projection.
+      // Load the full catalog product and this store's offer. The offer form
+      // only edits isOffer fields; master product fields are managed by the
+      // shared admin product form.
       final context = asJsonMap(
         await widget.session.api.get(
           '/api/sellers/me/catalog/products/${Uri.encodeComponent(productId)}',
@@ -245,6 +294,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       if (context['listing'] is Map && (context['listing'] as Map).isNotEmpty) {
         currentListing = asJsonMap(context['listing']);
       }
+      canList = context['canList'] != false || currentListing.isNotEmpty;
       if (context.containsKey('createdByCurrentStore')) {
         createdByCurrentStore = context['createdByCurrentStore'] == true;
       }
@@ -273,7 +323,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
         'product': product,
         'listing': currentListing,
         'alreadyListed': true,
-        'canList': product['status'] == 'active',
+        'canList': canList,
         'createdByCurrentStore': createdByCurrentStore,
         'canEditProduct': canEditProduct,
         'reviewStatus': reviewStatus,
@@ -385,7 +435,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            'Add your store offer to a shared catalog product or create the product and offer together. Product identity stays shared; prices, stock, and offer attributes belong to your store.',
+            'Create or edit the shared catalog product with the admin product form, then add your store offer separately using the category properties marked as offer fields. Product identity stays shared; prices, stock, and offer attributes belong to your store.',
             style: TextStyle(color: Colors.blueGrey.shade600, height: 1.4),
           ),
           const SizedBox(height: 16),
@@ -504,7 +554,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
               child: EmptyState(
                 icon: Icons.inventory_2_outlined,
                 title: 'No listings yet',
-                message: 'Find a catalog product or create your first product and store offer.',
+                message: 'Create a catalog product first, then add and manage your store offer here.',
               ),
             )
           else if (_visibleListings.isEmpty)
@@ -650,7 +700,7 @@ class _SellerListingCard extends StatelessWidget {
                 TextButton.icon(
                   onPressed: onEdit,
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Edit product & offer'),
+                  label: const Text('Manage offer'),
                 ),
                 const Spacer(),
                 TextButton(
@@ -884,6 +934,7 @@ class _SellerProductForm extends StatefulWidget {
     required this.barcode,
     required this.barcodeType,
     required this.initialCategoryId,
+    this.offerOnly = false,
   });
 
   final AdminSession session;
@@ -895,6 +946,10 @@ class _SellerProductForm extends StatefulWidget {
   final String barcode;
   final String barcodeType;
   final String? initialCategoryId;
+
+  /// Dedicated "Your offer" form: master product fields are never rendered or
+  /// edited here; only category properties marked as offer fields are shown.
+  final bool offerOnly;
 
   @override
   State<_SellerProductForm> createState() => _SellerProductFormState();
@@ -1089,16 +1144,18 @@ class _SellerProductFormState extends State<_SellerProductForm> {
       )
       .toList();
 
-  List<int> get _sharedSetIndices => [
-    for (var index = 0; index < _attributeSets.length; index++)
-      if ((_found && !_requestingSharedEdit)
-          ? !(_hasVariants &&
-                (_attributeSets[index]['code']?.toString().toLowerCase() ??
-                        '') ==
-                    'inventory')
-          : _sharedFieldsForSet(index).isNotEmpty)
-        index,
-  ];
+  List<int> get _sharedSetIndices => widget.offerOnly
+      ? const <int>[]
+      : [
+          for (var index = 0; index < _attributeSets.length; index++)
+            if ((_found && !_requestingSharedEdit)
+                ? !(_hasVariants &&
+                      (_attributeSets[index]['code']?.toString().toLowerCase() ??
+                              '') ==
+                          'inventory')
+                : _sharedFieldsForSet(index).isNotEmpty)
+              index,
+        ];
 
   List<List<Map<String, dynamic>>> get _sharedSetSteps => [
     for (final index in _sharedSetIndices) _sharedFieldsForSet(index),
@@ -2131,6 +2188,24 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     _loadSchema(_categoryId);
   }
 
+  Future<void> _openSellerProductEditor(CatalogProductFormMode mode) async {
+    final result = await Navigator.of(context).push<dynamic>(
+      MaterialPageRoute(
+        builder: (_) => CatalogProductFormScreen(
+          session: widget.session,
+          product: _product,
+          mode: mode,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result != null && result != false) {
+      // The shared product changed (or a correction was submitted); return to
+      // the catalog so it reloads fresh product state.
+      Navigator.of(context).pop(true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = !_found || _lookup['canList'] != false;
@@ -2142,7 +2217,9 @@ class _SellerProductFormState extends State<_SellerProductForm> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _requestingSharedEdit
+          widget.offerOnly
+              ? 'Your offer'
+              : _requestingSharedEdit
               ? 'Suggest product correction'
               : _found
               ? 'Product & store offer'
@@ -2155,50 +2232,104 @@ class _SellerProductFormState extends State<_SellerProductForm> {
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 30),
           children: [
             Text(
-              _requestingSharedEdit
+              widget.offerOnly
+                  ? 'Product details come from the shared catalog product. This form only manages the category properties marked as your store offer fields.'
+                  : _requestingSharedEdit
                   ? 'Suggest changes to the category-defined shared product details for admin review.'
                   : _found
                   ? 'Shared product information comes from its category. Your store manages fields marked as seller offers.'
                   : 'Choose the category-defined product details and complete fields marked as your store offer.',
               style: TextStyle(color: Colors.blueGrey.shade600, height: 1.4),
             ),
+            if (widget.offerOnly) ...[
+              const SizedBox(height: 8),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.inventory_2_outlined),
+                  title: Text(
+                    _product['name']?.toString() ?? 'Catalog product',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  subtitle: Text(
+                    [
+                      asJsonMap(_product['brand'])['name']?.toString(),
+                      asJsonMap(_product['categoryId'])['name']?.toString(),
+                      if (_lookup['reviewStatus'] == 'pending_review')
+                        'Awaiting admin approval',
+                      if (_lookup['reviewStatus'] == 'changes_requested')
+                        'Changes requested',
+                    ].whereType<String>().where((part) => part.isNotEmpty).join(' · '),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             if (_isWizardFlow) ...[
               _wizardProgressCard(),
               const SizedBox(height: 8),
             ],
             if (_found) ...[
-              if (!_requestingSharedEdit &&
-                  _lookup['createdByCurrentStore'] != true)
-                OutlinedButton.icon(
-                  onPressed: _editRequestStatus == 'pending_review'
-                      ? null
-                      : () => setState(() {
-                          _requestingSharedEdit = true;
-                          _formStep = 0;
-                        }),
-                  icon: const Icon(Icons.edit_note_rounded),
-                  label: Text(
-                    _editRequestStatus == 'pending_review'
-                        ? 'Edit request pending admin review'
-                        : _editRequestStatus == 'changes_requested'
-                        ? 'Revise your edit request'
-                        : 'Suggest a product edit',
+              if (widget.offerOnly) ...[
+                if (_lookup['createdByCurrentStore'] != true)
+                  OutlinedButton.icon(
+                    onPressed: _editRequestStatus == 'pending_review'
+                        ? null
+                        : () => _openSellerProductEditor(
+                            CatalogProductFormMode.sellerEditRequest,
+                          ),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: Text(
+                      _editRequestStatus == 'pending_review'
+                          ? 'Edit request pending admin review'
+                          : _editRequestStatus == 'changes_requested'
+                          ? 'Revise your edit request'
+                          : 'Suggest a product edit',
+                    ),
                   ),
-                ),
-              if (!_requestingSharedEdit &&
-                  _lookup['createdByCurrentStore'] == true &&
-                  (_lookup['canEditProduct'] == true ||
-                      _editRequestStatus == 'changes_requested'))
-                OutlinedButton.icon(
-                  onPressed: () => setState(() {
-                    _requestingSharedEdit = true;
-                    _formStep = 0;
-                  }),
-                  icon: const Icon(Icons.edit_note_rounded),
-                  label: const Text('Update product details'),
-                ),
-              if (_requestingSharedEdit) ...[
+                if (_lookup['createdByCurrentStore'] == true &&
+                    (_lookup['canEditProduct'] == true ||
+                        _editRequestStatus == 'changes_requested'))
+                  OutlinedButton.icon(
+                    onPressed: () => _openSellerProductEditor(
+                      CatalogProductFormMode.sellerEditOwn,
+                    ),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: const Text('Update product details'),
+                  ),
+              ] else ...[
+                if (!_requestingSharedEdit &&
+                    _lookup['createdByCurrentStore'] != true)
+                  OutlinedButton.icon(
+                    onPressed: _editRequestStatus == 'pending_review'
+                        ? null
+                        : () => setState(() {
+                            _requestingSharedEdit = true;
+                            _formStep = 0;
+                          }),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: Text(
+                      _editRequestStatus == 'pending_review'
+                          ? 'Edit request pending admin review'
+                          : _editRequestStatus == 'changes_requested'
+                          ? 'Revise your edit request'
+                          : 'Suggest a product edit',
+                    ),
+                  ),
+                if (!_requestingSharedEdit &&
+                    _lookup['createdByCurrentStore'] == true &&
+                    (_lookup['canEditProduct'] == true ||
+                        _editRequestStatus == 'changes_requested'))
+                  OutlinedButton.icon(
+                    onPressed: () => setState(() {
+                      _requestingSharedEdit = true;
+                      _formStep = 0;
+                    }),
+                    icon: const Icon(Icons.edit_note_rounded),
+                    label: const Text('Update product details'),
+                  ),
+              ],
+              if (!widget.offerOnly && _requestingSharedEdit) ...[
                 if (_editRequestStatus == 'pending_review')
                   const Card(
                     color: Color(0xFFEAF3FF),
