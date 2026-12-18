@@ -74,19 +74,21 @@ class SellerCatalogScreen extends StatefulWidget {
 }
 
 class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
-  final _barcode = TextEditingController();
+  final _catalogSearch = TextEditingController();
   final _listingSearch = TextEditingController();
   String _listingFilter = 'all';
   List<Map<String, dynamic>> _listings = [];
+  List<Map<String, dynamic>> _searchResults = [];
+  bool _searchLoading = false;
+  bool _searchAttempted = false;
+  String? _searchError;
   List<Map<String, dynamic>> _brands = [];
   List<Map<String, dynamic>> _categories = [];
   List<Map<String, dynamic>> _carriers = [];
   List<Map<String, dynamic>> _units = [];
   List<Map<String, dynamic>> _brandRequests = [];
-  String _barcodeType = 'EAN';
   String? _error;
   bool _loading = true;
-  bool _lookupLoading = false;
   String? _busyListing;
 
   @override
@@ -97,7 +99,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
 
   @override
   void dispose() {
-    _barcode.dispose();
+    _catalogSearch.dispose();
     _listingSearch.dispose();
     super.dispose();
   }
@@ -164,27 +166,112 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
     }
   }
 
-  Future<void> _findByBarcode() async {
-    final barcode = _barcode.text.trim();
-    if (barcode.isEmpty) return;
-    setState(() => _lookupLoading = true);
+  Future<void> _searchCatalog({bool silent = false}) async {
+    final query = _catalogSearch.text.trim();
+    if (query.length < 2) {
+      if (silent) return;
+      setState(() {
+        _searchResults = [];
+        _searchAttempted = false;
+        _searchError = null;
+      });
+      _message('Type at least 2 characters to search the catalog.');
+      return;
+    }
+    setState(() {
+      _searchLoading = true;
+      _searchError = null;
+      _searchAttempted = true;
+      _searchResults = [];
+    });
     try {
       final response = await widget.session.api.get(
-        '/api/sellers/me/catalog/barcode/${Uri.encodeComponent(barcode)}',
-        query: {'type': _barcodeType},
+        '/api/sellers/me/catalog/search',
+        query: {'q': query},
       );
-      await _openProductForm(asJsonMap(response), barcode: barcode);
+      if (!mounted) return;
+      setState(() {
+        _searchResults = response is List
+            ? response.map(asJsonMap).toList()
+            : <Map<String, dynamic>>[];
+      });
     } on ApiException catch (exception) {
-      _message(exception.message);
+      if (mounted) {
+        setState(() {
+          _searchError = exception.message;
+          _searchResults = [];
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _searchError = 'Could not search the catalog.';
+          _searchResults = [];
+        });
+      }
     } finally {
-      if (mounted) setState(() => _lookupLoading = false);
+      if (mounted) setState(() => _searchLoading = false);
     }
   }
 
-  Future<void> _openProductForm(
-    Map<String, dynamic> lookup, {
-    String barcode = '',
-  }) async {
+  Future<void> _refreshCatalog() async {
+    await _load();
+    if (mounted && _catalogSearch.text.trim().length >= 2) {
+      await _searchCatalog(silent: true);
+    }
+  }
+
+  Future<void> _openCatalogSearchResult(Map<String, dynamic> entry) async {
+    final product = asJsonMap(entry['product']);
+    if ((product['_id']?.toString() ?? '').isEmpty) return;
+    final reviewStatus =
+        (entry['reviewStatus'] ?? product['reviewStatus'] ?? 'approved')
+            .toString();
+    final own = entry['createdByCurrentStore'] == true;
+    if (own && reviewStatus == 'changes_requested') {
+      final result = await Navigator.of(context).push<dynamic>(
+        MaterialPageRoute(
+          builder: (_) => CatalogProductFormScreen(
+            session: widget.session,
+            product: product,
+            mode: CatalogProductFormMode.sellerEditOwn,
+          ),
+        ),
+      );
+      if (!mounted) return;
+      if (result != null && result != false) {
+        _message('Product details sent to the admin for review.');
+        await _refreshCatalog();
+      }
+      return;
+    }
+    await _openProductForm({
+      ...entry,
+      'found': true,
+      'product': product,
+      'listing': asJsonMap(entry['listing']),
+    });
+  }
+
+  Future<void> _suggestProductEdit(Map<String, dynamic> entry) async {
+    final product = asJsonMap(entry['product']);
+    final result = await Navigator.of(context).push<dynamic>(
+      MaterialPageRoute(
+        builder: (_) => CatalogProductFormScreen(
+          session: widget.session,
+          product: product,
+          mode: CatalogProductFormMode.sellerEditRequest,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (result != null && result != false) {
+      _message('Product edit request sent to the admin.');
+      await _refreshCatalog();
+    }
+  }
+
+  Future<void> _openProductForm(Map<String, dynamic> lookup) async {
     if (lookup['found'] != true) {
       final initialCategoryId = await Navigator.of(context).push<String>(
         MaterialPageRoute(
@@ -231,8 +318,8 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
                 'listing': asJsonMap(contextData['listing']),
                 'alreadyListed': contextData['alreadyListed'] == true,
               },
-              barcode: barcode,
-              barcodeType: _barcodeType,
+              barcode: '',
+              barcodeType: 'EAN',
               initialCategoryId: initialCategoryId,
               offerOnly: true,
             ),
@@ -241,7 +328,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       } on ApiException catch (exception) {
         _message(exception.message);
       }
-      if (mounted) await _load();
+      if (mounted) await _refreshCatalog();
       return;
     }
     await Navigator.of(context).push<void>(
@@ -253,14 +340,14 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
           carriers: _carriers,
           units: _units,
           lookup: lookup,
-          barcode: barcode,
-          barcodeType: _barcodeType,
+          barcode: '',
+          barcodeType: 'EAN',
           initialCategoryId: null,
           offerOnly: true,
         ),
       ),
     );
-    if (mounted) await _load();
+    if (mounted) await _refreshCatalog();
   }
 
   Future<void> _editListing(Map<String, dynamic> listing) async {
@@ -330,9 +417,6 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
         'reviewNote': reviewNote,
         'editRequest': editRequest,
       },
-      barcode: product['productCode'] is Map
-          ? asJsonMap(product['productCode'])['value']?.toString() ?? ''
-          : product['normalizedBarcode']?.toString() ?? '',
     );
   }
 
@@ -413,7 +497,7 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       return LoadError(message: _error!, onRetry: _load);
     }
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: _refreshCatalog,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -445,57 +529,155 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Find a product by barcode',
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: _barcodeType,
-                    decoration: const InputDecoration(
-                      labelText: 'Barcode type',
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'EAN', child: Text('EAN-13')),
-                      DropdownMenuItem(value: 'UPC', child: Text('UPC-A')),
-                      DropdownMenuItem(value: 'ISBN', child: Text('ISBN-13')),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.travel_explore_rounded,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Find a catalog product',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ),
                     ],
-                    onChanged: (value) =>
-                        setState(() => _barcodeType = value ?? 'EAN'),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Search by name, barcode, product code, SKU, MPN, or model.',
+                    style: TextStyle(
+                      color: Colors.blueGrey.shade600,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   TextField(
-                    controller: _barcode,
-                    keyboardType: TextInputType.number,
+                    controller: _catalogSearch,
                     textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _findByBarcode(),
-                    decoration: const InputDecoration(
-                      labelText: 'Scan or enter barcode',
-                      prefixIcon: Icon(Icons.qr_code_2_rounded),
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _searchCatalog(),
+                    decoration: InputDecoration(
+                      hintText: 'Name, barcode, SKU, MPN, or model',
+                      prefixIcon: const Icon(Icons.search_rounded),
+                      suffixIcon: _catalogSearch.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              icon: const Icon(Icons.close_rounded),
+                              onPressed: () {
+                                _catalogSearch.clear();
+                                setState(() {
+                                  _searchResults = [];
+                                  _searchAttempted = false;
+                                  _searchError = null;
+                                });
+                              },
+                            ),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  FilledButton.icon(
-                    onPressed: _lookupLoading ? null : _findByBarcode,
-                    icon: _lookupLoading
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.search_rounded),
-                    label: Text(_lookupLoading ? 'Searching…' : 'Find product'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _openProductForm({'found': false}),
-                    icon: const Icon(Icons.add_rounded),
-                    label: const Text('Create a new product'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed:
+                              _searchLoading ||
+                                  _catalogSearch.text.trim().length < 2
+                              ? null
+                              : _searchCatalog,
+                          icon: _searchLoading
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.search_rounded),
+                          label: Text(_searchLoading ? 'Searching…' : 'Search'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _openProductForm({'found': false}),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text('Create product'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           ),
+          if (_searchLoading || _searchAttempted) ...[
+            const SizedBox(height: 16),
+            Text(
+              _searchLoading
+                  ? 'Searching catalog…'
+                  : 'Search results (${_searchResults.length})',
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_searchLoading)
+              const Card(
+                child: Padding(
+                  padding: EdgeInsets.all(18),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              )
+            else if (_searchError != null)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        _searchError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          onPressed: _searchCatalog,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text('Try again'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (_searchResults.isEmpty)
+              const Card(
+                child: EmptyState(
+                  icon: Icons.search_off_rounded,
+                  title: 'No matching product',
+                  message:
+                      'Search by name, barcode, product code, SKU, MPN, or model. Create a new catalog product if it does not exist yet.',
+                ),
+              )
+            else
+              for (final entry in _searchResults) ...[
+                _CatalogSearchResultCard(
+                  entry: entry,
+                  onPrimary: () => _openCatalogSearchResult(entry),
+                  onSuggestEdit: () => _suggestProductEdit(entry),
+                ),
+                const SizedBox(height: 8),
+              ],
+          ],
           const SizedBox(height: 20),
           Row(
             children: [
@@ -615,6 +797,267 @@ class _SellerCatalogScreenState extends State<SellerCatalogScreen> {
       ),
     );
   }
+}
+
+class _CatalogSearchResultCard extends StatelessWidget {
+  const _CatalogSearchResultCard({
+    required this.entry,
+    required this.onPrimary,
+    required this.onSuggestEdit,
+  });
+
+  final Map<String, dynamic> entry;
+  final VoidCallback onPrimary;
+  final VoidCallback onSuggestEdit;
+
+  String _code(Map<String, dynamic> product) {
+    final productCode = product['productCode'];
+    if (productCode is Map) {
+      final value = asJsonMap(productCode)['value']?.toString() ?? '';
+      if (value.isNotEmpty) return value;
+    } else if (productCode != null && productCode.toString().isNotEmpty) {
+      return productCode.toString();
+    }
+    final attributes = asJsonMap(product['attributes']);
+    for (final key in const [
+      'mpn',
+      'model',
+      'modelNumber',
+      'manufacturerPartNumber',
+    ]) {
+      final value = attributes[key]?.toString() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    return (product['normalizedBarcode'] ?? product['sku'] ?? '').toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final product = asJsonMap(entry['product']);
+    final reviewStatus =
+        (entry['reviewStatus'] ?? product['reviewStatus'] ?? 'approved')
+            .toString();
+    final own = entry['createdByCurrentStore'] == true;
+    final awaitingApproval = reviewStatus == 'pending_review';
+    final editRequested = own && reviewStatus == 'changes_requested';
+    final editRequest = asJsonMap(entry['editRequest']);
+    final editRequestStatus = editRequest['status']?.toString() ?? '';
+    final alreadyListed = entry['alreadyListed'] == true;
+    final canList = entry['canList'] != false;
+    final offerDisabled =
+        (awaitingApproval && !own) || (!canList && !editRequested);
+    final primaryLabel = editRequested
+        ? 'Update product details'
+        : awaitingApproval && !own
+        ? 'Awaiting approval'
+        : awaitingApproval && own
+        ? (alreadyListed ? 'Manage your offer' : 'Add your offer')
+        : !canList
+        ? 'Product unavailable'
+        : alreadyListed
+        ? 'Manage your offer'
+        : 'List this product';
+    final brand =
+        asJsonMap(product['brand'])['name']?.toString() ??
+        product['brandName']?.toString() ??
+        '';
+    final category =
+        asJsonMap(product['categoryId'])['name']?.toString() ??
+        product['categoryName']?.toString() ??
+        '';
+    final code = _code(product);
+    final meta = [
+      brand,
+      category,
+      if (code.isNotEmpty) 'Code $code',
+    ].where((part) => part.isNotEmpty).join(' · ');
+    final images = product['images'];
+    final image = images is List && images.isNotEmpty
+        ? images.first.toString()
+        : '';
+    final chips = <Widget>[
+      if (own)
+        _chip(
+          'Created by your store',
+          const Color(0xFFE8F1FF),
+          const Color(0xFF1D4ED8),
+        ),
+      if (alreadyListed)
+        _chip(
+          'Your listing',
+          const Color(0xFFEDF2F7),
+          const Color(0xFF334155),
+        ),
+      if (awaitingApproval)
+        _chip(
+          'Awaiting approval',
+          const Color(0xFFFFF4D6),
+          const Color(0xFF92400E),
+        ),
+      if (editRequested)
+        _chip(
+          'Changes requested',
+          const Color(0xFFFFE8D6),
+          const Color(0xFF9A3412),
+        ),
+      if (editRequestStatus == 'pending_review')
+        _chip(
+          'Edit request pending',
+          const Color(0xFFE0F2FE),
+          const Color(0xFF075985),
+        ),
+      if (editRequestStatus == 'changes_requested')
+        _chip(
+          'Admin requested changes',
+          const Color(0xFFFFE8D6),
+          const Color(0xFF9A3412),
+        ),
+    ];
+    final suggestLabel = editRequestStatus == 'pending_review'
+        ? 'Edit request pending'
+        : editRequestStatus == 'changes_requested'
+        ? 'Revise edit request'
+        : 'Suggest an edit';
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: image.isNotEmpty
+                        ? Image.network(
+                            image,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Container(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
+                              child: const Icon(
+                                Icons.inventory_2_outlined,
+                                size: 20,
+                              ),
+                            ),
+                          )
+                        : Container(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHighest,
+                            child: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 20,
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product['name']?.toString() ?? 'Unnamed product',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      if (meta.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          meta,
+                          style: TextStyle(
+                            color: Colors.blueGrey.shade600,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (chips.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, runSpacing: 4, children: chips),
+            ],
+            if (own &&
+                reviewStatus == 'changes_requested' &&
+                (product['reviewNote']?.toString() ?? '').isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Admin note: ${product['reviewNote']}',
+                style: TextStyle(
+                  color: Colors.deepOrange.shade800,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+            if (!own &&
+                (editRequest['reviewNote']?.toString() ?? '').isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Admin note: ${editRequest['reviewNote']}',
+                style: TextStyle(
+                  color: Colors.deepOrange.shade800,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: offerDisabled ? null : onPrimary,
+                  icon: Icon(
+                    editRequested
+                        ? Icons.edit_note_rounded
+                        : alreadyListed
+                        ? Icons.tune_rounded
+                        : Icons.add_rounded,
+                    size: 18,
+                  ),
+                  label: Text(primaryLabel),
+                ),
+                if (!own)
+                  TextButton.icon(
+                    onPressed: editRequestStatus == 'pending_review'
+                        ? null
+                        : onSuggestEdit,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: Text(suggestLabel),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String label, Color background, Color foreground) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: foreground,
+      ),
+    ),
+  );
 }
 
 class _SellerListingCard extends StatelessWidget {
@@ -2947,6 +3390,7 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                 units: widget.units,
                 instanceId: _uploadInstanceId,
                 relationshipOptions: _relationshipOptions,
+                sellerMode: true,
                 onChanged: (value) => onChanged(_codeKey(field), value),
               ),
               const SizedBox(height: 10),
@@ -3103,7 +3547,6 @@ class _SellerProductFormState extends State<_SellerProductForm> {
               final offer = _variantOffers[id] ?? const <String, dynamic>{};
               final selected = offer['selected'] == true;
               final protected = _protectedVariantIds.contains(id);
-              final values = {...asJsonMap(variant['attributes']), ...variant};
               return Card(
                 margin: const EdgeInsets.only(bottom: 9),
                 child: Padding(
@@ -3141,29 +3584,6 @@ class _SellerProductFormState extends State<_SellerProductForm> {
                               )
                             : null,
                       ),
-                      for (
-                        var setIndex = 0;
-                        setIndex < _attributeSets.length;
-                        setIndex++
-                      )
-                        if (_editVariantFields.any(
-                          (field) => field['_setIndex'] == setIndex,
-                        ))
-                          for (final group
-                              in (_attributeSets[setIndex]['groups'] as List? ??
-                                      const [])
-                                  .map(asJsonMap))
-                            _renderReadOnlyCategoryGroup(
-                              group,
-                              setIndex: setIndex,
-                              allowedFields: _editVariantFields
-                                  .where(
-                                    (field) => field['_setIndex'] == setIndex,
-                                  )
-                                  .toList(),
-                              values: values,
-                              instanceKey: 'master-variant-$id',
-                            ),
                     ],
                   ),
                 ),

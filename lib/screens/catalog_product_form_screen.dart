@@ -56,7 +56,8 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
   final Map<String, dynamic> _values = {};
   final Map<String, List<String>> _axisValues = {};
   final Map<String, Map<String, dynamic>> _variantDrafts = {};
-  final Set<String> _perVariantFieldCodes = {};
+  final Set<String> _selectedThemeCodes = {};
+  final Map<String, Set<String>> _rowSelectedFields = {};
   String? _categoryId;
   String _status = 'active';
   int _step = 0;
@@ -83,7 +84,8 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     }).toList();
   }
 
-  List<Map<String, dynamic>> get _variantAxes {
+  /// All attributes flagged as variant themes, plus legacy saved theme codes.
+  List<Map<String, dynamic>> get _availableVariantAxes {
     final axes = _allFields
         .where(
           (field) => field['isVariant'] == true && field['isOffer'] != true,
@@ -102,6 +104,11 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     return axes;
   }
 
+  /// Themes the user selected to fill values for and generate combinations.
+  List<Map<String, dynamic>> get _variantAxes => _availableVariantAxes
+      .where((axis) => _selectedThemeCodes.contains(_code(axis)))
+      .toList();
+
   List<Map<String, dynamic>> get _candidateVariantAttributeFields => _allFields
       .where(
         (field) =>
@@ -109,7 +116,9 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
             field['isVariantAttribute'] == true &&
             field['isVariant'] != true &&
             (field['_groupCode']?.toString().toLowerCase() ?? '') !=
-                'productcode',
+                'productcode' &&
+            (field['_groupCode']?.toString().toLowerCase() ?? '') !=
+                'inventory',
       )
       .toList();
 
@@ -117,22 +126,35 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     final fields = <Map<String, dynamic>>[];
     for (final field in _allFields) {
       if (field['isOffer'] == true) continue;
-      final code = _code(field);
       final groupCode = field['_groupCode']?.toString().toLowerCase() ?? '';
-      // Product codes and stock are inherently per variant — they can never be
-      // shared when variant mode is on.
+      // Product codes, stock and axes are inherently per variant.
       if (field['isVariant'] == true ||
           groupCode == 'inventory' ||
           groupCode == 'productcode') {
         fields.add(field);
         continue;
       }
-      if (field['isVariantAttribute'] == true &&
-          _perVariantFieldCodes.contains(code)) {
+      // Every isVariantAttribute field is available to add per variant row.
+      if (field['isVariantAttribute'] == true) {
         fields.add(field);
       }
     }
     return fields;
+  }
+
+  /// Forced per-variant fields (axes, product code and stock) that are always
+  /// filled for every row; row attributes are selected individually.
+  List<Map<String, dynamic>> get _forcedVariantFields {
+    final candidateCodes = _candidateVariantAttributeFields
+        .map(_code)
+        .toSet();
+    return _variantFields
+        .where(
+          (field) =>
+              field['isVariant'] != true &&
+              !candidateCodes.contains(_code(field)),
+        )
+        .toList();
   }
 
   List<Map<String, dynamic>> get _attributeSteps => _sets.where((set) {
@@ -294,6 +316,8 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       _sets = [];
       _axisValues.clear();
       _variantDrafts.clear();
+      _selectedThemeCodes.clear();
+      _rowSelectedFields.clear();
       _step = 0;
       _error = null;
     });
@@ -325,27 +349,6 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
         // toggles it.
         _hasVariants = _loadedHasVariants || _existingVariants.isNotEmpty;
         _values['hasVariants'] = _hasVariants;
-        // Default all isVariantAttribute fields to per-variant. When editing,
-        // fields that were saved as shared (no value in any variant row) stay
-        // shared so the admin can decide what actually varies.
-        for (final field in _allFields.where(
-          (field) =>
-              field['isOffer'] != true &&
-              field['isVariantAttribute'] == true &&
-              field['isVariant'] != true,
-        )) {
-          _perVariantFieldCodes.add(_code(field));
-        }
-        if (_existingVariants.isNotEmpty) {
-          for (final code in List<String>.from(_perVariantFieldCodes)) {
-            final used = _existingVariants.any(
-              (variant) =>
-                  variant[code] != null &&
-                  variant[code].toString().trim().isNotEmpty,
-            );
-            if (!used) _perVariantFieldCodes.remove(code);
-          }
-        }
         if (_categoryId != null) {
           _values.putIfAbsent('categoryId', () => _categoryId);
           for (final field in _allFields.where(
@@ -371,6 +374,28 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
   }
 
   void _seedExistingVariants() {
+    // Restore the themes used by a saved product, falling back to the theme
+    // columns present in its variant rows.
+    _selectedThemeCodes.clear();
+    final savedThemes =
+        _values['variantThemes'] ?? widget.product?['variantThemes'];
+    if (savedThemes is List) {
+      for (final raw in savedThemes) {
+        final code = _camel(raw.toString());
+        if (code.isNotEmpty) _selectedThemeCodes.add(code);
+      }
+    }
+    for (final axis in _availableVariantAxes) {
+      final code = _code(axis);
+      if (_existingVariants.any(
+        (variant) => (variant[code]?.toString() ?? '').trim().isNotEmpty,
+      )) {
+        _selectedThemeCodes.add(code);
+      }
+    }
+    _selectedThemeCodes.removeWhere(
+      (code) => !_availableVariantAxes.any((axis) => _code(axis) == code),
+    );
     // Axis values saved with the product are the canonical source (the web
     // admin persists them as variantValues { code: [values] } or {k,v} rows).
     final variantValues = _values['variantValues'];
@@ -419,7 +444,11 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
 
   List<Map<String, String>> _combinations() {
     final axes = _variantAxes;
-    if (axes.isEmpty) return const [{}];
+    if (axes.isEmpty) {
+      // No themes configured at all: one manual variant row is still useful.
+      // Themes available but none selected: wait for the user to select one.
+      return _availableVariantAxes.isEmpty ? const [{}] : const [];
+    }
     var rows = <Map<String, String>>[{}];
     for (final axis in axes) {
       final code = _code(axis);
@@ -453,7 +482,7 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       ...combination,
     };
     if (_variantDrafts.isEmpty) {
-      for (final field in _variantFields) {
+      for (final field in _forcedVariantFields) {
         final code = _code(field);
         if (draft[code] == null && _values[code] != null) {
           draft[code] = _values[code];
@@ -545,10 +574,6 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       final groupCode = field['_groupCode']?.toString().toLowerCase() ?? '';
       final code = _code(field).toLowerCase();
       if (_isCategoryAttribute(field)) return false;
-      if (_isSeller &&
-          (code == 'relatedproducts' || groupCode == 'productrelationships')) {
-        return false;
-      }
       if (field['isOffer'] == true ||
           code == 'offerids' ||
           code == 'offers' ||
@@ -585,10 +610,6 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     return _maps(group['attributes']).where((field) {
       final code = _code(field).toLowerCase();
       if (_isCategoryAttribute(field)) return false;
-      if (_isSeller &&
-          (code == 'relatedproducts' || groupCode == 'productrelationships')) {
-        return false;
-      }
       if (field['isOffer'] == true ||
           code == 'offerids' ||
           code == 'offers' ||
@@ -599,9 +620,8 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       final perVariant =
           groupCode == 'inventory' ||
           groupCode == 'productcode' ||
-          (field['isVariant'] == true) ||
-          (field['isVariantAttribute'] == true &&
-              _perVariantFieldCodes.contains(_code(field)));
+          field['isVariant'] == true ||
+          field['isVariantAttribute'] == true;
       return variants ? perVariant : (!_hasVariants || !perVariant);
     }).toList();
   }
@@ -632,9 +652,13 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       return true;
     }
     if (index == _variantStep && _hasVariants) {
+      if (_availableVariantAxes.isNotEmpty && _variantAxes.isEmpty) {
+        _message('Select at least one variant theme.');
+        return false;
+      }
       final combinations = _combinations();
       if (combinations.isEmpty) {
-        _message('Choose at least one value for each variant option.');
+        _message('Enter at least one value for each selected variant theme.');
         return false;
       }
       for (final combination in combinations) {
@@ -728,16 +752,9 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
         for (final axis in _variantAxes)
           _code(axis): _axisValues[_code(axis)] ?? <String>[],
       };
-      final sharedCandidateCodes = _candidateVariantAttributeFields
-          .map(_code)
-          .where((code) => !_perVariantFieldCodes.contains(code))
-          .toSet();
       payload['variants'] = combinations.map((combination) {
         final row = Map<String, dynamic>.from(_variantDraft(combination));
         row.addAll(combination);
-        for (final code in sharedCandidateCodes) {
-          row.remove(code);
-        }
         return row;
       }).toList();
       for (final field in _variantFields) {
@@ -804,6 +821,14 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
         _values[code] = value;
       } else {
         row[code] = value;
+        // Editing a row attribute keeps it selected for this variant even when
+        // the field is temporarily emptied while typing.
+        if (_candidateVariantAttributeFields.any(
+          (field) => _code(field) == code,
+        )) {
+          final key = _variantAxes.isEmpty ? '__single__' : _variantKey(row);
+          _rowSelectedFields.putIfAbsent(key, () => <String>{}).add(code);
+        }
       }
     });
   }
@@ -908,6 +933,8 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       _loadedHasVariants = false;
       _axisValues.clear();
       _variantDrafts.clear();
+      _selectedThemeCodes.clear();
+      _rowSelectedFields.clear();
       _hasVariants = false;
       _step = 0;
     });
@@ -939,21 +966,56 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     });
   }
 
-  void _toggleVariantField(String code, bool perVariant) {
+  void _toggleTheme(String code, bool selected) {
     setState(() {
-      if (perVariant) {
-        _perVariantFieldCodes.add(code);
-        return;
-      }
-      _perVariantFieldCodes.remove(code);
-      // Keep the value that was being edited for the first combination as the
-      // shared product-level value when the attribute becomes shared.
-      final combinations = _combinations();
-      if (combinations.isNotEmpty) {
-        final first = _variantDraft(combinations.first);
-        if (first[code] != null) _values[code] = first[code];
+      if (selected) {
+        _selectedThemeCodes.add(code);
+        final raw = _values[code];
+        if ((_axisValues[code] ?? const <String>[]).isEmpty &&
+            raw != null &&
+            raw.toString().trim().isNotEmpty) {
+          _axisValues[code] = raw is List
+              ? raw.map((value) => value.toString()).toList()
+              : [raw.toString()];
+        }
+      } else {
+        _selectedThemeCodes.remove(code);
       }
     });
+  }
+
+  void _addRowVariantField(String rowKey, String code) {
+    setState(() {
+      _rowSelectedFields.putIfAbsent(rowKey, () => <String>{}).add(code);
+    });
+  }
+
+  void _removeRowVariantField(
+    String rowKey,
+    Map<String, dynamic> row,
+    String code,
+  ) {
+    setState(() {
+      _rowSelectedFields[rowKey]?.remove(code);
+      row.remove(code);
+    });
+  }
+
+  Set<String> _selectedRowVariantFieldCodes(
+    String rowKey,
+    Map<String, dynamic> row,
+  ) {
+    final selected = <String>{
+      ..._candidateVariantAttributeFields
+          .where((field) => field['isRequired'] == true)
+          .map(_code),
+      ...(_rowSelectedFields[rowKey] ?? const <String>{}),
+    };
+    for (final field in _candidateVariantAttributeFields) {
+      final code = _code(field);
+      if (!_empty(row[code])) selected.add(code);
+    }
+    return selected;
   }
 
   void _message(String message) {
@@ -1291,11 +1353,13 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       );
     }
     if (groupCode == 'productcode' && code.toLowerCase() == 'value') {
-      final codeType = (_values['type'] ?? '').toString().toUpperCase();
+      final codeType = (row?['type'] ?? _values['type'] ?? '')
+          .toString()
+          .toUpperCase();
       final numeric = ['EAN', 'UPC', 'ISBN'].contains(codeType);
       return TextFormField(
         key: ValueKey('product-code-value-$codeType-${rowKey ?? 'product'}'),
-        initialValue: _values['value']?.toString() ?? '',
+        initialValue: (row?['value'] ?? _values['value'])?.toString() ?? '',
         keyboardType: numeric ? TextInputType.number : TextInputType.text,
         decoration: InputDecoration(
           labelText:
@@ -1337,6 +1401,7 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
       units: _units,
       instanceId: _uploadInstanceId,
       relationshipOptions: _relationshipOptions,
+      sellerMode: _isSeller,
       onChanged: (next) => _changeValue(code, next, row: row),
     );
   }
@@ -1375,7 +1440,7 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
-        if (_candidateVariantAttributeFields.isNotEmpty)
+        if (_availableVariantAxes.isNotEmpty)
           Card(
             margin: const EdgeInsets.only(bottom: 12),
             child: Padding(
@@ -1384,45 +1449,34 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Fields per variant',
+                    'Variant themes',
                     style: Theme.of(context).textTheme.titleSmall
                         ?.copyWith(fontWeight: FontWeight.w800),
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    'Choose which flagged attributes change per combination. '
-                    'Unselected attributes are saved once on the product and '
-                    'stay identical across variants.',
+                    'Choose the attributes flagged as variant themes in the category, then enter their values to generate combinations.',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 6,
-                    runSpacing: 2,
+                    runSpacing: 4,
                     children: [
-                      for (final field in _candidateVariantAttributeFields)
+                      for (final axis in _availableVariantAxes)
                         FilterChip(
                           label: Text(
-                            field['name']?.toString() ?? _code(field),
+                            axis['name']?.toString() ?? _code(axis),
                             style: const TextStyle(fontSize: 12),
                           ),
-                          selected: _perVariantFieldCodes.contains(
-                            _code(field),
-                          ),
-                          onSelected: (selected) =>
-                              _toggleVariantField(_code(field), selected),
+                          selected: _selectedThemeCodes.contains(_code(axis)),
+                          onSelected: _saving
+                              ? null
+                              : (selected) =>
+                                    _toggleTheme(_code(axis), selected),
                         ),
                     ],
                   ),
-                  if (_variantAxes.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Variant axes are always per variant: '
-                        '${_variantAxes.map((axis) => axis['name'] ?? _code(axis)).join(', ')}.',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                    ),
                 ],
               ),
             ),
@@ -1434,22 +1488,28 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Variant options',
+                  'Theme values',
                   style: Theme.of(context).textTheme.titleSmall
                       ?.copyWith(fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Pick values for the attributes marked as variant axes in the category.',
+                  'Enter at least one value for each selected theme. Combinations are generated from these values.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 10),
-                for (final axis in _variantAxes) _axisSelector(axis),
-                if (_variantAxes.isEmpty)
+                if (_availableVariantAxes.isEmpty)
                   Text(
-                    'This category has per-variant fields but no variant axes. One variant row will be created.',
+                    'This category has no attributes flagged as variant themes. One variant row will be created with the forced variant fields.',
                     style: Theme.of(context).textTheme.bodySmall,
-                  ),
+                  )
+                else if (_variantAxes.isEmpty)
+                  Text(
+                    'Select at least one variant theme above to choose its values.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                else
+                  for (final axis in _variantAxes) _axisSelector(axis),
               ],
             ),
           ),
@@ -1504,10 +1564,14 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
             ),
           ),
         if (combinations.isEmpty)
-          const EmptyState(
+          EmptyState(
             icon: Icons.view_module_outlined,
-            title: 'Choose variant values',
-            message: 'Select at least one value for each variant option to build the variant rows.',
+            title: _availableVariantAxes.isNotEmpty && _variantAxes.isEmpty
+                ? 'Select variant themes'
+                : 'Choose variant values',
+            message: _availableVariantAxes.isNotEmpty && _variantAxes.isEmpty
+                ? 'Select at least one variant theme above, then enter its values to generate the variant rows.'
+                : 'Enter at least one value for each selected variant theme to build the variant rows.',
           ),
         for (var index = 0; index < combinations.length; index++)
           _variantCard(combinations[index], index),
@@ -1659,7 +1723,15 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
           );
           return '${field['name'] ?? entry.key}: ${entry.value}';
         })
-        .join(' · ');
+        .join(' - ');
+    final selectedCodes = _selectedRowVariantFieldCodes(key, row);
+    final selectedFields = _candidateVariantAttributeFields
+        .where((field) => selectedCodes.contains(_code(field)))
+        .toList();
+    final availableFields = _candidateVariantAttributeFields
+        .where((field) => !selectedCodes.contains(_code(field)))
+        .toList();
+    final colors = Theme.of(context).colorScheme;
     return Card(
       margin: const EdgeInsets.only(bottom: 11),
       child: Padding(
@@ -1672,22 +1744,76 @@ class _CatalogProductFormScreenState extends State<CatalogProductFormScreen> {
               style: Theme.of(context).textTheme.titleSmall
                   ?.copyWith(fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 10),
-            for (final field in _variantFields.where(
-              (field) => field['isVariant'] == true,
-            ))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 7),
-                child: Text(
-                  '${field['name'] ?? field['code']}: ${row[_code(field)] ?? combination[_code(field)] ?? '—'}',
-                  style: Theme.of(context).textTheme.bodySmall,
+            if (_forcedVariantFields.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              for (final field in _forcedVariantFields) ...[
+                _fieldInput(field, row: row, rowKey: key),
+                const SizedBox(height: 10),
+              ],
+            ],
+            if (_candidateVariantAttributeFields.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Variant attributes',
+                      style: Theme.of(context).textTheme.labelLarge
+                          ?.copyWith(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Add the attributes you want to fill for this variant.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final field in selectedFields)
+                          InputChip(
+                            label: Text(
+                              '${field['name'] ?? _code(field)}${field['isRequired'] == true ? ' (required)' : ''}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            onDeleted: field['isRequired'] == true
+                                ? null
+                                : () => _removeRowVariantField(
+                                    key,
+                                    row,
+                                    _code(field),
+                                  ),
+                          ),
+                        for (final field in availableFields)
+                          ActionChip(
+                            avatar: const Icon(Icons.add_rounded, size: 15),
+                            label: Text(
+                              field['name']?.toString() ?? _code(field),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            onPressed: () =>
+                                _addRowVariantField(key, _code(field)),
+                          ),
+                      ],
+                    ),
+                    if (selectedFields.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      for (final field in selectedFields) ...[
+                        _fieldInput(field, row: row, rowKey: key),
+                        const SizedBox(height: 10),
+                      ],
+                    ],
+                  ],
                 ),
               ),
-            for (final field in _variantFields.where(
-              (field) => field['isVariant'] != true,
-            )) ...[
-              _fieldInput(field, row: row, rowKey: key),
-              const SizedBox(height: 10),
             ],
           ],
         ),
@@ -1708,6 +1834,7 @@ class CategoryFieldInput extends StatefulWidget {
     required this.units,
     required this.instanceId,
     this.relationshipOptions = const [],
+    this.sellerMode = false,
     required this.onChanged,
   });
 
@@ -1720,6 +1847,7 @@ class CategoryFieldInput extends StatefulWidget {
   final List<Map<String, dynamic>> units;
   final String instanceId;
   final List<dynamic> relationshipOptions;
+  final bool sellerMode;
   final ValueChanged<dynamic> onChanged;
 
   @override
@@ -2462,6 +2590,7 @@ class _CategoryFieldInputState extends State<CategoryFieldInput> {
     value: widget.value,
     label: _name,
     relationshipOptions: widget.relationshipOptions,
+    sellerMode: widget.sellerMode,
     onChanged: widget.onChanged,
   );
 }
@@ -2472,12 +2601,14 @@ class _RelatedProductInput extends StatefulWidget {
     required this.value,
     required this.label,
     required this.relationshipOptions,
+    this.sellerMode = false,
     required this.onChanged,
   });
   final AdminSession session;
   final dynamic value;
   final String label;
   final List<dynamic> relationshipOptions;
+  final bool sellerMode;
   final ValueChanged<dynamic> onChanged;
 
   @override
@@ -2558,6 +2689,7 @@ class _RelatedProductInputState extends State<_RelatedProductInput> {
         session: widget.session,
         initial: _selected,
         relationshipOptions: _typeOptions,
+        sellerMode: widget.sellerMode,
       ),
     );
     if (selected != null) widget.onChanged(selected);
@@ -2724,10 +2856,12 @@ class _ProductPicker extends StatefulWidget {
     required this.session,
     required this.initial,
     required this.relationshipOptions,
+    this.sellerMode = false,
   });
   final AdminSession session;
   final List<Map<String, dynamic>> initial;
   final List<(String, String)> relationshipOptions;
+  final bool sellerMode;
 
   @override
   State<_ProductPicker> createState() => _ProductPickerState();
@@ -2758,7 +2892,9 @@ class _ProductPickerState extends State<_ProductPicker> {
     try {
       final response = asJsonMap(
         await widget.session.api.get(
-          '/api/products/picker',
+          widget.sellerMode
+              ? '/api/sellers/me/catalog/picker'
+              : '/api/products/picker',
           query: {'search': _search.text.trim(), 'limit': '50'},
         ),
       );
