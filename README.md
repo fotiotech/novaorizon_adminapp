@@ -109,7 +109,9 @@ Current screens:
   `/seller`) were removed and the proxy keeps compatibility redirects to the
   canonical shared routes (`/catalog/products`, `/orders/orders`,
   `/dashboard/overview`, `/channels/store/content/placements`). The navigation
-  manifest contains no duplicate web path.
+  manifest keeps shared routes single-sourced; the only repeated web paths are
+  explicit first-child parent mirrors (`mirror: true`) that keep a parent
+  landing page reachable after drilling down.
 - Every web admin route now has a mobile implementation except **Chat**
   (Firestore/Firebase is not configured in this repo and the mobile app has no
   Firebase SDK/credentials; the web chat page is equally non-operational).
